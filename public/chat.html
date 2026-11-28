@@ -4941,9 +4941,7 @@ function renderConversas(filtro){
     // Aguardando = fallback local (backend ainda nao envia)
     const contAgu = conversas.filter(conversaAguardandoConsultor).length;
     const fbAgu   = qs('#fbAguardando'); if(fbAgu) fbAgu.textContent = contAgu;
-    const isAdminX = USUARIO_PAPEL === 'ADM' || USUARIO_PAPEL === 'admin';
-    const contExp = conversas.filter(x => !x.finalizada && conversaJanela24hExpirada(x) && (isAdminX || String(x.dono||'').toLowerCase() === String(USUARIO||'').toLowerCase())).length;
-    const fbExp   = qs('#fbExpiradas'); if(fbExp) fbExp.textContent = contExp;
+    const fbExp   = qs('#fbExpiradas'); if(fbExp) fbExp.textContent = c.expiradas||0;
   } else {
     // Fallback: usa apenas as visiveis
     const naoFinal = conversas.filter(x => !x.finalizada);

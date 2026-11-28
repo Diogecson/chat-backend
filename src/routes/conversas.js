@@ -91,6 +91,9 @@ filtrada AS (
     OR ($4 = 'ia_ativa' AND ia_ativa = true AND finalizada = false)
     OR ($4 = 'com_dados' AND dados_enviados = true AND finalizada = false)
     OR ($4 = 'com_dados_sem_atendente' AND dados_enviados = true AND (dono = '' OR dono IS NULL) AND finalizada = false)
+    OR ($4 = 'expiradas' AND finalizada = false
+        AND (ultima_in IS NULL OR ultima_in <= NOW() - INTERVAL '24 hours')
+        AND EXISTS (SELECT 1 FROM chat_contas cco WHERE cco.codigo = conta_id AND cco.tipo = 'meta'))
   )
   AND ultima_hora >= COALESCE(NULLIF($5, '__all__')::timestamptz, '-infinity'::timestamptz)
   AND ultima_hora <= COALESCE(NULLIF($6, '__all__')::timestamptz, 'infinity'::timestamptz)
@@ -114,15 +117,23 @@ WITH filtros AS (
          UPPER($4::text) AS role_f, $5::text AS contas_perm_f,
          NULLIF($6,'')::timestamptz AS since_ts, NULLIF($7,'')::timestamptz AS until_ts
 ),
+janelas_in AS (
+  SELECT conta_id, telefone, MAX(timestamp) AS ultima_in
+  FROM chat_mensagens WHERE direcao = 'in'
+  GROUP BY conta_id, telefone
+),
+contas_meta AS (SELECT codigo FROM chat_contas WHERE tipo='meta'),
 conv_base AS (
   SELECT u.conta_id, u.telefone, u.ultima_hora,
          COALESCE(cd.atendente,'') AS dono,
          COALESCE(cd.finalizada, false) AS finalizada,
-         COALESCE(cd.motivo_fechamento,'') AS motivo_fechamento
+         COALESCE(cd.motivo_fechamento,'') AS motivo_fechamento,
+         ji.ultima_in
   FROM (
     SELECT DISTINCT ON (conta_id, telefone) conta_id, telefone, timestamp AS ultima_hora
     FROM chat_mensagens ORDER BY conta_id, telefone, timestamp DESC
   ) u
+  LEFT JOIN janelas_in ji ON ji.conta_id=u.conta_id AND ji.telefone=u.telefone
   LEFT JOIN chat_conversa_dono cd ON cd.conta_id=u.conta_id AND cd.telefone=u.telefone
   WHERE ((SELECT conta_id_f FROM filtros) = '__all__' OR u.conta_id = (SELECT conta_id_f FROM filtros))
     AND ((SELECT since_ts FROM filtros) IS NULL OR u.ultima_hora >= (SELECT since_ts FROM filtros))
@@ -156,6 +167,10 @@ SELECT json_build_object(
   'triagem',     (SELECT COUNT(*) FROM conv_base cb JOIN triagem_ativas ta ON ta.conta_id = cb.conta_id AND ta.telefone = cb.telefone WHERE cb.finalizada = false),
   'com_dados',   (SELECT COUNT(*) FROM conv_base cb JOIN chat_ia_auto iaa ON iaa.conta_id = cb.conta_id AND iaa.telefone = cb.telefone WHERE cb.finalizada = false AND iaa.dados_enviados = true),
   'com_dados_sem_atendente', (SELECT COUNT(*) FROM conv_base cb JOIN chat_ia_auto iaa ON iaa.conta_id = cb.conta_id AND iaa.telefone = cb.telefone WHERE cb.finalizada = false AND iaa.dados_enviados = true AND cb.dono = ''),
+  'expiradas',   (SELECT COUNT(*) FROM conv_base cb
+                   WHERE cb.finalizada = false
+                     AND cb.conta_id IN (SELECT codigo FROM contas_meta)
+                     AND (cb.ultima_in IS NULL OR cb.ultima_in <= NOW() - INTERVAL '24 hours')),
   'aplicou_filtro_dono', (SELECT filtro_dono_f <> '' FROM filtros),
   'minhas_por_dono', (SELECT COUNT(*) FROM conv_base cb, filtros f WHERE cb.finalizada = false AND f.filtro_dono_f <> '' AND LOWER(cb.dono) = f.filtro_dono_f)
 ) AS contadores
