@@ -8746,13 +8746,22 @@ function atualizarBotaoIaAuto(){
   const b = document.getElementById('btnIaAuto');
   if(!b) return;
   const ativa = !!(conversaAtiva && conversaAtiva.ia_ativa);
-  if(ativa){
+  const v2 = !!(conversaAtiva && conversaAtiva.fluxo_v2);
+  if(v2){
+    // V2 esta rodando -> botao V1 fica cinza/desabilitado visualmente (mas clicavel pra desligar tudo)
+    b.style.background = '#cbd5e1';
+    b.style.opacity = '.55';
+    b.title = 'V2 esta ativa — clique pra DESLIGAR a IA toda (V1 e V2).';
+    b.innerHTML = '<i class="bi bi-cpu" style="color:#475569"></i>';
+  } else if(ativa){
     b.style.background = 'linear-gradient(135deg,#dc2626,#991b1b)';
-    b.title = 'IA ATIVA nessa conversa — clique para desativar';
+    b.style.opacity = '1';
+    b.title = 'IA V1 ATIVA nessa conversa — clique para desativar';
     b.innerHTML = '<i class="bi bi-cpu-fill"></i><span style="position:absolute;top:2px;right:2px;width:9px;height:9px;background:#10b981;border-radius:50%;border:2px solid #fff;animation:pulseGreen 1.6s infinite"></span>';
   } else {
     b.style.background = 'linear-gradient(135deg,#6366f1,#4338ca)';
-    b.title = 'Ativar IA Black Friday nessa conversa (ela passa a responder o cliente automaticamente)';
+    b.style.opacity = '1';
+    b.title = 'Ativar IA V1 (Black Friday) — ela passa a responder o cliente automaticamente';
     b.innerHTML = '<i class="bi bi-cpu"></i>';
   }
 }

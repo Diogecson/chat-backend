@@ -13,6 +13,9 @@ import { query } from '../services/db.js';
 import { hasDb } from '../config.js';
 
 const USUARIO_IA = 'ia_blackfriday';
+// V2 usa usuario separado pra aparecer no painel qual IA respondeu
+// (ia_blackfriday = V1 / ia_blackfriday_v2 = V2 - API Matricula).
+const USUARIO_IA_V2 = 'ia_blackfriday_v2';
 const N8N_UPSTREAM = process.env.N8N_UPSTREAM || 'https://plano-acao-high-performace-n8n.szlqqi.easypanel.host';
 const IA_WEBHOOK = process.env.IA_BLACKFRIDAY_WEBHOOK || `${N8N_UPSTREAM}/webhook/ia-black-friday-chat`;
 // V2: fluxo com API de matricula (gera link e fecha sozinha, sem consultor).
@@ -41,6 +44,16 @@ export async function ensureTable() {
     // fluxo_v2: quando true, chama o webhook da IA V2 (API de matricula, gera
     // link de matricula e fecha sem consultor). Default false = V1 antigo.
     await query(`ALTER TABLE chat_ia_auto ADD COLUMN IF NOT EXISTS fluxo_v2 boolean NOT NULL DEFAULT false`);
+    // Upsert do atendente IA V2 pra aparecer com nome bonito no painel
+    // (mesmo esquema do V1, que ja eh registrado via chat-ia-fila-toggle).
+    try {
+      await query(
+        `INSERT INTO chat_atendentes (usuario, nome, senha, papel, ativo, foto_url, contas_permitidas)
+         VALUES ($1, $2, '!ia_nao_loga!', 'USER', true, '', ARRAY['*']::text[])
+         ON CONFLICT (usuario) DO UPDATE SET nome=EXCLUDED.nome, ativo=true`,
+        [USUARIO_IA_V2, '🪄 IA V2 (Matricula)']
+      );
+    } catch (_) {}
     await query(`
       CREATE TABLE IF NOT EXISTS chat_ia_auto_log (
         id            BIGSERIAL PRIMARY KEY,
@@ -259,6 +272,7 @@ export async function processarInboundIa(fastify, { conta_id, telefone, texto, t
   // Se o fluxo gerou TTS (cliente mandou audio), envia como voice note;
   // senao envia texto normal.
   if (textoLimpo) {
+    const usuarioResposta = usarV2 ? USUARIO_IA_V2 : USUARIO_IA;
     try {
       if (audio_resposta_base64) {
         await fastify.inject({
@@ -271,7 +285,7 @@ export async function processarInboundIa(fastify, { conta_id, telefone, texto, t
             midia_base64: audio_resposta_base64,
             mimetype: audio_resposta_mime || 'audio/mpeg',
             caption: textoLimpo,
-            usuario: USUARIO_IA,
+            usuario: usuarioResposta,
           }
         });
       } else {
@@ -283,7 +297,7 @@ export async function processarInboundIa(fastify, { conta_id, telefone, texto, t
             conta_id, telefone,
             tipo: 'text',
             texto: textoLimpo,
-            usuario: USUARIO_IA,
+            usuario: usuarioResposta,
           }
         });
       }
