@@ -400,6 +400,30 @@ export default async function aliasRoutes(fastify) {
   fastify.get('/webhook/chat-mensagens', mensagens);
   fastify.post('/webhook/chat-mensagens', mensagens);
 
+  // DEBUG: busca os formatos exatos de conta_id+telefone no banco por nome
+  // ou por parte do telefone. Devolve ate 20 pares.
+  // GET /webhook/chat-debug-tel?nome=soares OU ?tel=930826066
+  fastify.get('/webhook/chat-debug-tel', async (req, reply) => withDb(reply, async () => {
+    const nome = String(req.query?.nome || '').trim();
+    const tel = String(req.query?.tel || '').replace(/\D/g, '');
+    if (!nome && !tel) return { ok: false, erro: 'nome OU tel obrigatorio' };
+    let where = '';
+    const params = [];
+    if (nome) { where = `nome_contato ILIKE $1`; params.push('%' + nome + '%'); }
+    else      { where = `telefone LIKE $1`; params.push('%' + tel + '%'); }
+    const r = await query(
+      `SELECT DISTINCT conta_id, telefone, nome_contato,
+              (SELECT COUNT(*) FROM chat_mensagens x WHERE x.conta_id=m.conta_id AND x.telefone=m.telefone) AS msgs,
+              (SELECT MAX(timestamp) FROM chat_mensagens x WHERE x.conta_id=m.conta_id AND x.telefone=m.telefone) AS ultima
+       FROM chat_mensagens m
+       WHERE ${where}
+       ORDER BY nome_contato
+       LIMIT 20`,
+      params
+    );
+    return { ok: true, rows: r.rows };
+  }));
+
   // === chat-mensagens-delta ===
   // Aceita conta_id+telefone OU conversa_id "<conta_id>_<telefone>", e desde_ts OU since
   const mensagensDelta = async (req, reply) => withDb(reply, async () => {
