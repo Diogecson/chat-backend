@@ -669,6 +669,30 @@ export default async function iaAutoRoutes(fastify) {
     }
   });
 
+  // Debug: consulta estado real de 1 telefone no banco (ativo + fluxo_v2)
+  // Uso: GET /webhook/chat-ia-debug-state?conta_id=XXX&telefone=YYY
+  fastify.get('/webhook/chat-ia-debug-state', async (req) => {
+    const conta_id = String(req.query?.conta_id || '').trim();
+    const telefone = String(req.query?.telefone || '').replace(/\D/g, '');
+    if (!conta_id || !telefone) return { ok: false, erro: 'conta_id e telefone obrigatorios' };
+    try {
+      // Busca EXATO e tambem por LIKE (pra pegar conta_id com _ no final)
+      const exato = await query(
+        `SELECT conta_id, telefone, ativo, fluxo_v2, criado_em, ultima_resp, dados_enviados
+         FROM chat_ia_auto WHERE conta_id=$1 AND telefone=$2`,
+        [conta_id, telefone]
+      );
+      const parecido = await query(
+        `SELECT conta_id, telefone, ativo, fluxo_v2, criado_em, ultima_resp, dados_enviados
+         FROM chat_ia_auto WHERE conta_id LIKE $1 AND telefone=$2`,
+        [conta_id.replace(/_$/, '') + '%', telefone]
+      );
+      return { ok: true, query: { conta_id, telefone }, exato: exato.rows, parecido: parecido.rows };
+    } catch (err) {
+      return { ok: false, erro: err.message };
+    }
+  });
+
   // Debug: mostra qual URL o backend ESTA usando pra IA V1 e V2
   fastify.get('/webhook/chat-ia-debug-env', async () => {
     return {
