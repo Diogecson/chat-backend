@@ -231,8 +231,7 @@ export default async function acoesRoutes(fastify) {
       'chat_mensagens',
       'chat_conversa_dono',
       'chat_conversa_etiquetas',
-      'chat_ia_auto',
-      'chat_ia_auto_log',
+      'chat_ia_auto_log',           // historico da IA (zera memoria)
       'chat_triagem_sessoes',
       'chat_ia_atendimento_state',
       'chat_contatos_custom',
@@ -251,6 +250,18 @@ export default async function acoesRoutes(fastify) {
         apagados[t] = null;
       }
     }
+    // chat_ia_auto NAO eh apagado — se o telefone esta cadastrado pra IA
+    // responder automatico (V1 ou V2), mantem a config. Soh zera os flags
+    // de 'estado da conversa' pra proxima msg comecar limpa.
+    try {
+      const r = await query(
+        `UPDATE chat_ia_auto
+         SET dados_enviados=false, dados_enviados_em=NULL, ultima_resp=NULL
+         WHERE conta_id=$1 AND telefone=$2`,
+        [conta_id, telefone]
+      );
+      apagados['chat_ia_auto (reset flags)'] = r.rowCount || 0;
+    } catch (_) { apagados['chat_ia_auto (reset flags)'] = null; }
     // chat_ia_auto_processadas eh por mensagem_id — ja some com chat_mensagens
     return { ok: true, apagados };
   });
