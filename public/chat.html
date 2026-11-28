@@ -1182,6 +1182,16 @@ body,html{height:100%;margin:0;overflow:hidden;background:var(--bg);
         <span class="lbl">IA ativa</span>
         <span class="fbadge" id="fbIaAtiva" style="background:#dcfce7;color:#065f46">0</span>
       </button>
+      <button class="sb-filtro" data-visao="com_dados_sem_atendente" onclick="setVisao('com_dados_sem_atendente')" title="Clientes que enviaram os dados pessoais mas ainda NÃO têm consultor atribuído">
+        <i class="bi bi-person-vcard-fill" style="color:#f59e0b"></i>
+        <span class="lbl">Dados sem atendente</span>
+        <span class="fbadge" id="fbComDadosSemAtendente" style="background:#fef3c7;color:#92400e">0</span>
+      </button>
+      <button class="sb-filtro" data-visao="com_dados" onclick="setVisao('com_dados')" title="Todas conversas com dados pessoais enviados (atendidas ou não)">
+        <i class="bi bi-person-check-fill" style="color:#059669"></i>
+        <span class="lbl">Com dados</span>
+        <span class="fbadge" id="fbComDados" style="background:#dcfce7;color:#065f46">0</span>
+      </button>
       <button class="sb-filtro" data-visao="expiradas" onclick="setVisao('expiradas')" title="Conversas Meta com janela 24h expirada — precisam template pra reengajar">
         <i class="bi bi-clock-history"></i>
         <span class="lbl">24h expirada</span>
@@ -3649,6 +3659,8 @@ function conversaMatchVisao(c){
   const emTriagem = (typeof triagemDaConversa==='function') ? !!triagemDaConversa(c.conta_id, c.telefone) : false;
   if(VISAO === 'matriculas') return conversaEhMatricula(c);
   if(VISAO === 'ia_ativa') return !finalizada && !!c.ia_ativa;
+  if(VISAO === 'com_dados') return !finalizada && !!c.dados_enviados;
+  if(VISAO === 'com_dados_sem_atendente') return !finalizada && !!c.dados_enviados && !c.dono;
   // Finalizadas = finalizada MAS NÃO matrícula (matrícula tem seu próprio filtro)
   if(VISAO === 'finalizadas') return finalizada && !conversaEhMatricula(c);
   if(VISAO === 'atendimentos') return !finalizada && conversaTemDonoHumano(c);
@@ -4924,6 +4936,8 @@ function renderConversas(filtro){
     const fbFin     = qs('#fbFinalizadas'); if(fbFin) fbFin.textContent     = finSemMat;
     const fbMat     = qs('#fbMatriculas'); if(fbMat)  fbMat.textContent     = c.matriculas||0;
     const fbIa      = qs('#fbIaAtiva'); if(fbIa)      fbIa.textContent      = c.ia_ativa||0;
+    const fbCds     = qs('#fbComDadosSemAtendente'); if(fbCds) fbCds.textContent = c.com_dados_sem_atendente||0;
+    const fbCd      = qs('#fbComDados'); if(fbCd)     fbCd.textContent      = c.com_dados||0;
     // Aguardando = fallback local (backend ainda nao envia)
     const contAgu = conversas.filter(conversaAguardandoConsultor).length;
     const fbAgu   = qs('#fbAguardando'); if(fbAgu) fbAgu.textContent = contAgu;

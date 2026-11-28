@@ -67,10 +67,14 @@ base AS (
   )
 ),
 base_ia AS (
-  SELECT b.*, (COALESCE(ias.ativa, false) OR COALESCE(iaa.ativo, false)) AS ia_ativa
+  SELECT b.*,
+         (COALESCE(ias.ativa, false) OR COALESCE(iaa.ativo, false)) AS ia_ativa,
+         COALESCE(iaa_qq.dados_enviados, false) AS dados_enviados,
+         iaa_qq.dados_enviados_em
   FROM base b
   LEFT JOIN chat_ia_atendimento_state ias ON ias.conta_id=b.conta_id AND ias.telefone=b.telefone
   LEFT JOIN chat_ia_auto iaa ON iaa.conta_id=b.conta_id AND iaa.telefone=b.telefone AND iaa.ativo=true
+  LEFT JOIN chat_ia_auto iaa_qq ON iaa_qq.conta_id=b.conta_id AND iaa_qq.telefone=b.telefone
 ),
 filtrada AS (
   SELECT * FROM base_ia
@@ -85,6 +89,8 @@ filtrada AS (
     OR ($4 = 'finalizadas' AND finalizada = true)
     OR ($4 = 'matriculas' AND finalizada = true AND motivo_tipo = 'ganho')
     OR ($4 = 'ia_ativa' AND ia_ativa = true AND finalizada = false)
+    OR ($4 = 'com_dados' AND dados_enviados = true AND finalizada = false)
+    OR ($4 = 'com_dados_sem_atendente' AND dados_enviados = true AND (dono = '' OR dono IS NULL) AND finalizada = false)
   )
   AND ultima_hora >= COALESCE(NULLIF($5, '__all__')::timestamptz, '-infinity'::timestamptz)
   AND ultima_hora <= COALESCE(NULLIF($6, '__all__')::timestamptz, 'infinity'::timestamptz)
@@ -148,6 +154,8 @@ SELECT json_build_object(
                        OR EXISTS (SELECT 1 FROM chat_ia_auto iaa WHERE iaa.conta_id = cb.conta_id AND iaa.telefone = cb.telefone AND iaa.ativo = true)
                      )),
   'triagem',     (SELECT COUNT(*) FROM conv_base cb JOIN triagem_ativas ta ON ta.conta_id = cb.conta_id AND ta.telefone = cb.telefone WHERE cb.finalizada = false),
+  'com_dados',   (SELECT COUNT(*) FROM conv_base cb JOIN chat_ia_auto iaa ON iaa.conta_id = cb.conta_id AND iaa.telefone = cb.telefone WHERE cb.finalizada = false AND iaa.dados_enviados = true),
+  'com_dados_sem_atendente', (SELECT COUNT(*) FROM conv_base cb JOIN chat_ia_auto iaa ON iaa.conta_id = cb.conta_id AND iaa.telefone = cb.telefone WHERE cb.finalizada = false AND iaa.dados_enviados = true AND cb.dono = ''),
   'aplicou_filtro_dono', (SELECT filtro_dono_f <> '' FROM filtros),
   'minhas_por_dono', (SELECT COUNT(*) FROM conv_base cb, filtros f WHERE cb.finalizada = false AND f.filtro_dono_f <> '' AND LOWER(cb.dono) = f.filtro_dono_f)
 ) AS contadores
