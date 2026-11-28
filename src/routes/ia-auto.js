@@ -15,6 +15,9 @@ import { hasDb } from '../config.js';
 const USUARIO_IA = 'ia_blackfriday';
 const N8N_UPSTREAM = process.env.N8N_UPSTREAM || 'https://plano-acao-high-performace-n8n.szlqqi.easypanel.host';
 const IA_WEBHOOK = process.env.IA_BLACKFRIDAY_WEBHOOK || `${N8N_UPSTREAM}/webhook/ia-black-friday-chat`;
+// V2: fluxo com API de matricula (gera link e fecha sozinha, sem consultor).
+// Ativado por telefone via flag chat_ia_auto.fluxo_v2=true.
+const IA_WEBHOOK_V2 = process.env.IA_BLACKFRIDAY_WEBHOOK_V2 || `${N8N_UPSTREAM}/webhook/ia-black-friday-chat-v2`;
 
 export async function ensureTable() {
   if (!hasDb()) return;
@@ -35,6 +38,9 @@ export async function ensureTable() {
     // (significa que o cliente mandou os dados do formulario)
     await query(`ALTER TABLE chat_ia_auto ADD COLUMN IF NOT EXISTS dados_enviados boolean NOT NULL DEFAULT false`);
     await query(`ALTER TABLE chat_ia_auto ADD COLUMN IF NOT EXISTS dados_enviados_em timestamptz`);
+    // fluxo_v2: quando true, chama o webhook da IA V2 (API de matricula, gera
+    // link de matricula e fecha sem consultor). Default false = V1 antigo.
+    await query(`ALTER TABLE chat_ia_auto ADD COLUMN IF NOT EXISTS fluxo_v2 boolean NOT NULL DEFAULT false`);
     await query(`
       CREATE TABLE IF NOT EXISTS chat_ia_auto_log (
         id            BIGSERIAL PRIMARY KEY,
@@ -72,6 +78,24 @@ export async function isAtivo(conta_id, telefone) {
   } catch (err) {
     console.error('[ia-auto] isAtivo', err.message);
     return false;
+  }
+}
+
+// Busca state completo (ativo + fluxo_v2) numa unica query. Devolve
+// { ativo: bool, fluxo_v2: bool } ou null se telefone nao esta na lista.
+export async function getState(conta_id, telefone) {
+  if (!hasDb()) return null;
+  try {
+    const r = await query(
+      `SELECT ativo, COALESCE(fluxo_v2,false) AS fluxo_v2
+       FROM chat_ia_auto WHERE conta_id=$1 AND telefone=$2 LIMIT 1`,
+      [conta_id, telefone]
+    );
+    if (!r.rows.length) return null;
+    return { ativo: r.rows[0].ativo === true, fluxo_v2: r.rows[0].fluxo_v2 === true };
+  } catch (err) {
+    console.error('[ia-auto] getState', err.message);
+    return null;
   }
 }
 
@@ -149,8 +173,10 @@ export async function processarInboundIa(fastify, { conta_id, telefone, texto, t
   if (!telefone) return;
   if (!texto && !audio_base64) return;
   if (tipo && tipo !== 'text' && tipo !== 'audio') return;
-  const ativo = await isAtivo(conta_id, telefone);
-  if (!ativo) return;
+  const state = await getState(conta_id, telefone);
+  if (!state || !state.ativo) return;
+  const usarV2 = !!state.fluxo_v2;
+  const webhookURL = usarV2 ? IA_WEBHOOK_V2 : IA_WEBHOOK;
 
   const t0 = Date.now();
   let saida = '';
@@ -159,9 +185,10 @@ export async function processarInboundIa(fastify, { conta_id, telefone, texto, t
   let audio_resposta_mime = '';
   try {
     // Loga a entrada (pra audio ainda sem transcricao, poe placeholder)
+    const prefixo = usarV2 ? '[V2] ' : '';
     await query(
       `INSERT INTO chat_ia_auto_log (conta_id, telefone, direcao, texto) VALUES ($1,$2,'in',$3)`,
-      [conta_id, telefone, (texto ? texto : '[audio pendente transcricao]').substring(0, 2000)]
+      [conta_id, telefone, (prefixo + (texto ? texto : '[audio pendente transcricao]')).substring(0, 2000)]
     );
 
     // Chama o fluxo n8n. Payload leva audio_base64 se for audio.
@@ -171,7 +198,7 @@ export async function processarInboundIa(fastify, { conta_id, telefone, texto, t
       payload.audio_base64 = audio_base64;
       payload.mime_type = mime_type || 'audio/ogg';
     }
-    const r = await fetch(IA_WEBHOOK, {
+    const r = await fetch(webhookURL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
@@ -484,6 +511,49 @@ export default async function iaAutoRoutes(fastify) {
       return { ok: true };
     } catch (err) {
       return { ok: false, erro: err.message };
+    }
+  });
+
+  // Liga/desliga fluxo V2 (API de matricula) por telefone.
+  // Body: { conta_id, telefone, fluxo_v2: true/false }
+  // Em massa: { conta_ids_telefones: [{conta_id, telefone}], fluxo_v2 } OU
+  //           { desligar_todos: true } pra matar o teste rapido.
+  fastify.post('/webhook/chat-ia-auto-v2-toggle', async (req, reply) => {
+    if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem db' });
+    const b = req.body || {};
+    try {
+      // Desligar todos (safety do teste)
+      if (b.desligar_todos === true) {
+        const r = await query(`UPDATE chat_ia_auto SET fluxo_v2=false WHERE fluxo_v2=true RETURNING telefone`);
+        return { ok: true, afetados: r.rowCount || 0 };
+      }
+      const valor = !!(b.fluxo_v2 === true || b.fluxo_v2 === 'true' || b.fluxo_v2 === 1);
+      // Em massa
+      if (Array.isArray(b.alvos) && b.alvos.length) {
+        let n = 0;
+        for (const a of b.alvos) {
+          const c = String(a.conta_id || '').trim();
+          const t = String(a.telefone || '').replace(/\D/g, '');
+          if (!c || !t) continue;
+          const r = await query(
+            `UPDATE chat_ia_auto SET fluxo_v2=$3 WHERE conta_id=$1 AND telefone=$2 RETURNING telefone`,
+            [c, t, valor]
+          );
+          if (r.rowCount) n++;
+        }
+        return { ok: true, afetados: n };
+      }
+      // Individual
+      const conta_id = String(b.conta_id || '').trim();
+      const telefone = String(b.telefone || '').replace(/\D/g, '');
+      if (!conta_id || !telefone) return reply.code(400).send({ ok: false, erro: 'conta_id e telefone obrigatorios' });
+      await query(
+        `UPDATE chat_ia_auto SET fluxo_v2=$3 WHERE conta_id=$1 AND telefone=$2`,
+        [conta_id, telefone, valor]
+      );
+      return { ok: true, fluxo_v2: valor };
+    } catch (err) {
+      return reply.code(500).send({ ok: false, erro: err.message });
     }
   });
 

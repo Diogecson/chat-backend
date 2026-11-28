@@ -121,7 +121,12 @@ tr:hover{background:#fbfcfe}
     <div class="kpi ok"><div class="kpi-lbl">Ativos</div><div class="kpi-val" id="kpiAtivos">0</div></div>
     <div class="kpi"><div class="kpi-lbl">Desligados</div><div class="kpi-val" id="kpiDesligados">0</div></div>
     <div class="kpi" style="cursor:pointer" onclick="recontarDados()" title="Clique pra varrer o historico e remarcar"><div class="kpi-lbl">Dados enviados <i class="bi bi-arrow-clockwise" style="font-size:.6rem;opacity:.6"></i></div><div class="kpi-val" id="kpiDados" style="color:#f59e0b">0</div></div>
+    <div class="kpi" style="cursor:pointer;background:linear-gradient(135deg,#f3e8ff,#fff)" onclick="desligarV2Todos()" title="Desligar V2 em todos (safety)"><div class="kpi-lbl">Em V2 (teste) <i class="bi bi-power" style="font-size:.6rem;opacity:.6"></i></div><div class="kpi-val" id="kpiV2" style="color:#7c3aed">0</div></div>
     <div class="kpi"><div class="kpi-lbl">Total cadastrados</div><div class="kpi-val" id="kpiTotal">0</div></div>
+  </div>
+
+  <div class="alerta warn" style="margin-bottom:16px">
+    <b>IA V2 (API de Matricula):</b> fluxo de teste que coleta dados, valida CPF e <b>gera link de matricula</b> (aluno paga sozinho, sem consultor). So ative pra telefones de TESTE. O fluxo V1 antigo continua rodando pra todos os outros.
   </div>
 
   <div class="card">
@@ -162,11 +167,11 @@ tr:hover{background:#fbfcfe}
       <table id="tbl">
         <thead>
           <tr>
-            <th>Status</th><th>Telefone</th><th>Nome</th><th>Conta</th>
+            <th>Status</th><th>V2</th><th>Telefone</th><th>Nome</th><th>Conta</th>
             <th>Observacao</th><th>Criado</th><th>Ultima resposta</th><th>Acoes</th>
           </tr>
         </thead>
-        <tbody id="tbody"><tr><td colspan="8" class="vazio">Carregando...</td></tr></tbody>
+        <tbody id="tbody"><tr><td colspan="9" class="vazio">Carregando...</td></tr></tbody>
       </table>
     </div>
   </div>
@@ -238,19 +243,26 @@ async function carregar(){
     const rows = j.rows || [];
     const ativos = rows.filter(r => r.ativo).length;
     const dados = rows.filter(r => r.dados_enviados).length;
+    const emV2 = rows.filter(r => r.fluxo_v2).length;
     document.getElementById('kpiAtivos').textContent = ativos;
     document.getElementById('kpiDesligados').textContent = rows.length - ativos;
     document.getElementById('kpiDados').textContent = dados;
+    document.getElementById('kpiV2').textContent = emV2;
     document.getElementById('kpiTotal').textContent = rows.length;
     if(!rows.length){
-      tbody.innerHTML = '<tr><td colspan="8" class="vazio">Nenhum telefone cadastrado. Adicione o primeiro acima.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="9" class="vazio">Nenhum telefone cadastrado. Adicione o primeiro acima.</td></tr>';
       return;
     }
     tbody.innerHTML = rows.map(r => {
       const contaNome = (contas.find(c => (c.codigo||c.id) === r.conta_id)||{}).nome || r.conta_id;
+      const v2On = !!r.fluxo_v2;
+      const v2Badge = v2On
+        ? `<button onclick="toggleV2('${r.conta_id}','${r.telefone}',false)" title="Desligar V2" style="border:none;background:#7c3aed;color:#fff;padding:4px 10px;border-radius:999px;font-size:.68rem;font-weight:800;letter-spacing:.3px;cursor:pointer">V2 ON</button>`
+        : `<button onclick="toggleV2('${r.conta_id}','${r.telefone}',true)" title="Ativar V2 (API Matricula)" style="border:1.5px dashed #c4b5fd;background:#fff;color:#7c3aed;padding:3px 9px;border-radius:999px;font-size:.68rem;font-weight:700;cursor:pointer">+ V2</button>`;
       return `
-        <tr>
+        <tr${v2On ? ' style="background:linear-gradient(90deg,#faf5ff,transparent)"' : ''}>
           <td>${r.ativo ? '<span class="badge badge-on"><i class="bi bi-circle-fill" style="font-size:7px"></i> ATIVO</span>' : '<span class="badge badge-off">DESLIGADO</span>'}</td>
+          <td>${v2Badge}</td>
           <td class="tel">${fmtTel(r.telefone)}</td>
           <td>${r.nome || '—'}</td>
           <td style="font-size:.78rem;color:var(--muted)">${contaNome}</td>
@@ -350,6 +362,36 @@ async function limparLog(){
     if(!j.ok){ alert('Falha: '+(j.erro||'desconhecido')); return; }
     // Recarrega o log (vai ficar vazio)
     verLog(_logContaId, _logTel);
+  }catch(err){ alert('Erro: '+err.message); }
+}
+
+async function toggleV2(conta_id, telefone, ligar){
+  const msg = ligar
+    ? `Ativar IA V2 (API de Matricula) pra ${fmtTel(telefone)}?\n\nA IA vai tentar FECHAR A MATRICULA SOZINHA (gerar link de pagamento). So use com telefone de TESTE.`
+    : `Desligar V2 pra ${fmtTel(telefone)}? Volta pro fluxo V1 normal.`;
+  if(!confirm(msg)) return;
+  try{
+    const r = await fetch('/webhook/chat-ia-auto-v2-toggle',{
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({conta_id, telefone, fluxo_v2: !!ligar})
+    });
+    const j = await r.json();
+    if(!j.ok){ alert('Falha: '+(j.erro||'desconhecido')); return; }
+    carregar();
+  }catch(err){ alert('Erro: '+err.message); }
+}
+
+async function desligarV2Todos(){
+  if(!confirm('DESLIGAR V2 em TODOS os telefones?\n\nVolta todo mundo pro fluxo V1 antigo. Use se o teste V2 deu problema.')) return;
+  try{
+    const r = await fetch('/webhook/chat-ia-auto-v2-toggle',{
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({desligar_todos: true})
+    });
+    const j = await r.json();
+    if(!j.ok){ alert('Falha: '+(j.erro||'desconhecido')); return; }
+    alert(`V2 desligada em ${j.afetados} telefone(s).`);
+    carregar();
   }catch(err){ alert('Erro: '+err.message); }
 }
 
