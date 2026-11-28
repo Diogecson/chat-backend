@@ -117,12 +117,18 @@ WITH filtros AS (
          UPPER($4::text) AS role_f, $5::text AS contas_perm_f,
          NULLIF($6,'')::timestamptz AS since_ts, NULLIF($7,'')::timestamptz AS until_ts
 ),
+contas_meta AS (SELECT codigo FROM chat_contas WHERE tipo='meta'),
+-- janelas_in: scaneia chat_mensagens so DAS CONTAS META (precisa pro
+-- contador 'expiradas', que soh conta Meta). Sem esse filtro varre a
+-- tabela inteira a cada /api/contadores e trava o Postgres.
 janelas_in AS (
   SELECT conta_id, telefone, MAX(timestamp) AS ultima_in
-  FROM chat_mensagens WHERE direcao = 'in'
+  FROM chat_mensagens
+  WHERE direcao = 'in'
+    AND conta_id IN (SELECT codigo FROM contas_meta)
+    AND ((SELECT conta_id_f FROM filtros) = '__all__' OR conta_id = (SELECT conta_id_f FROM filtros))
   GROUP BY conta_id, telefone
 ),
-contas_meta AS (SELECT codigo FROM chat_contas WHERE tipo='meta'),
 conv_base AS (
   SELECT u.conta_id, u.telefone, u.ultima_hora,
          COALESCE(cd.atendente,'') AS dono,
