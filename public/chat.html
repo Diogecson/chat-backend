@@ -7097,10 +7097,18 @@ async function editarNomeContato(){
 async function apagarConversa(){
   if(!conversaAtiva) return;
   const nome = conversaAtiva.nome || conversaAtiva.telefone;
-  if(!confirm(`Apagar TODA a conversa com "${nome}"?\n\nIsso apaga o histórico de mensagens da nossa base, mas NÃO afeta o WhatsApp do cliente. Ação irreversível.`)) return;
+  if(!confirm(`Apagar TODA a conversa com "${nome}"?\n\nIsso apaga o histórico de mensagens, o dono, etiquetas, logs da IA, triagem e retornos. NÃO afeta o WhatsApp do cliente. Ação irreversível.`)) return;
   try{
-    const r = await api(BASE + '/chat-conversa-delete', { method:'POST', bodyObj:{ conta_id: conversaAtiva.conta_id, telefone: conversaAtiva.telefone }});
+    const alvoId = conversaAtiva.id;
+    const alvoConta = conversaAtiva.conta_id;
+    const alvoTel = conversaAtiva.telefone;
+    const r = await api(BASE + '/chat-conversa-delete', { method:'POST', bodyObj:{ conta_id: alvoConta, telefone: alvoTel }});
     if(!r.ok){ toast('Erro: '+(r.erro||'servidor'), 'err'); return; }
+    // Limpa caches locais pra conversa nao ressurgir pelo polling
+    try { if(window.__MSGS_CACHE) window.__MSGS_CACHE.delete(alvoId); } catch(_){}
+    try { conversas = (conversas||[]).filter(c => c.id !== alvoId); } catch(_){}
+    try { if(typeof MINHAS_CONHECIDAS !== 'undefined' && MINHAS_CONHECIDAS.delete) MINHAS_CONHECIDAS.delete(alvoId); } catch(_){}
+    mensagens = [];
     fecharInfoContato();
     conversaAtiva = null;
     qs('#panelChat').style.display='none';

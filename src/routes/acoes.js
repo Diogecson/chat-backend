@@ -220,14 +220,39 @@ export default async function acoesRoutes(fastify) {
   fastify.post('/webhook/chat-conversa-transferir', conversaTransferir);
 
   // === chat-conversa-delete ===
+  // Apaga TUDO relacionado ao conta_id+telefone pra conversa nao reaparecer.
+  // Cada DELETE eh try/catch independente — se uma tabela nao existir, nao
+  // bloqueia as outras. Devolve contagem do que foi apagado por tabela.
   const conversaDelete = async (req, reply) => withDb(reply, async () => {
     const conta_id = p(req, 'conta_id');
     const telefone = p(req, 'telefone');
     if (!conta_id || !telefone) return reply.code(400).send({ ok: false, erro: 'conta_id e telefone obrigatórios' });
-    await query(`DELETE FROM chat_mensagens WHERE conta_id=$1 AND telefone=$2`, [conta_id, telefone]);
-    await query(`DELETE FROM chat_conversa_dono WHERE conta_id=$1 AND telefone=$2`, [conta_id, telefone]);
-    await query(`DELETE FROM chat_conversa_etiquetas WHERE conta_id=$1 AND telefone=$2`, [conta_id, telefone]);
-    return { ok: true };
+    const tabelas = [
+      'chat_mensagens',
+      'chat_conversa_dono',
+      'chat_conversa_etiquetas',
+      'chat_ia_auto',
+      'chat_ia_auto_log',
+      'chat_triagem_sessoes',
+      'chat_ia_atendimento_state',
+      'chat_contatos_custom',
+      'chat_retornos_agendados',
+      'chat_conversa_eventos',
+      'chat_tarefas_conversa',
+      'chat_vapo_log',
+    ];
+    const apagados = {};
+    for (const t of tabelas) {
+      try {
+        const r = await query(`DELETE FROM ${t} WHERE conta_id=$1 AND telefone=$2`, [conta_id, telefone]);
+        apagados[t] = r.rowCount || 0;
+      } catch (err) {
+        // tabela nao existe nessa instalacao — ok
+        apagados[t] = null;
+      }
+    }
+    // chat_ia_auto_processadas eh por mensagem_id — ja some com chat_mensagens
+    return { ok: true, apagados };
   });
   fastify.post('/webhook/chat-conversa-delete', conversaDelete);
 
