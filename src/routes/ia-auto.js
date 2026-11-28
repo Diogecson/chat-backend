@@ -442,13 +442,14 @@ export default async function iaAutoRoutes(fastify) {
     const telefone = String(b.telefone || '').replace(/\D/g, '');
     const usuario = String(b.usuario || '').trim();
     const observacao = String(b.observacao || '').substring(0, 500);
+    const fluxo_v2 = !!(b.fluxo_v2 === true || b.fluxo_v2 === 'true' || b.fluxo_v2 === 1);
     if (!conta_id || !telefone) return reply.code(400).send({ ok: false, erro: 'conta_id e telefone obrigatorios' });
     try {
       await query(
-        `INSERT INTO chat_ia_auto (conta_id, telefone, ativo, criado_por, observacao)
-         VALUES ($1,$2,true,$3,$4)
-         ON CONFLICT (conta_id, telefone) DO UPDATE SET ativo=true, observacao=EXCLUDED.observacao`,
-        [conta_id, telefone, usuario, observacao]
+        `INSERT INTO chat_ia_auto (conta_id, telefone, ativo, criado_por, observacao, fluxo_v2)
+         VALUES ($1,$2,true,$3,$4,$5)
+         ON CONFLICT (conta_id, telefone) DO UPDATE SET ativo=true, observacao=EXCLUDED.observacao, fluxo_v2=EXCLUDED.fluxo_v2`,
+        [conta_id, telefone, usuario, observacao, fluxo_v2]
       );
 
       // Dispara imediato se a ULTIMA msg da conversa for do cliente (IN text)

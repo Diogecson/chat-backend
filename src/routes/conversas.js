@@ -70,7 +70,8 @@ base_ia AS (
   SELECT b.*,
          (COALESCE(ias.ativa, false) OR COALESCE(iaa.ativo, false)) AS ia_ativa,
          COALESCE(iaa_qq.dados_enviados, false) AS dados_enviados,
-         iaa_qq.dados_enviados_em
+         iaa_qq.dados_enviados_em,
+         COALESCE(iaa_qq.fluxo_v2, false) AS fluxo_v2
   FROM base b
   LEFT JOIN chat_ia_atendimento_state ias ON ias.conta_id=b.conta_id AND ias.telefone=b.telefone
   LEFT JOIN chat_ia_auto iaa ON iaa.conta_id=b.conta_id AND iaa.telefone=b.telefone AND iaa.ativo=true

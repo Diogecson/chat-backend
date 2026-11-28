@@ -149,6 +149,13 @@ tr:hover{background:#fbfcfe}
         </div>
         <button class="btn btn-primary" onclick="adicionar()"><i class="bi bi-check-lg"></i> Ativar IA</button>
       </div>
+      <div style="margin-top:12px;padding:10px 14px;background:#faf5ff;border:1.5px solid #c4b5fd;border-radius:10px;display:flex;align-items:center;gap:10px">
+        <input type="checkbox" id="addV2" style="width:18px;height:18px;accent-color:#7c3aed;cursor:pointer">
+        <label for="addV2" style="font-size:.85rem;font-weight:600;color:#5b21b6;cursor:pointer;flex:1">
+          <i class="bi bi-magic"></i> Ja ativar <b>V2 (API Matricula)</b> nesse telefone
+          <span style="display:block;font-size:.72rem;color:#7c3aed;font-weight:500;margin-top:2px">V2 = fluxo novo que fecha matricula sozinha (gera link de pagamento). So use com telefone de TESTE.</span>
+        </label>
+      </div>
     </div>
   </div>
 
@@ -288,18 +295,21 @@ async function adicionar(){
   const conta_id = document.getElementById('addConta').value;
   const tel = document.getElementById('addTel').value.replace(/\D/g,'');
   const obs = document.getElementById('addObs').value.trim();
+  const v2 = document.getElementById('addV2').checked;
   if(!conta_id){ alert('Escolha uma conta'); return; }
   if(!tel || tel.length < 10){ alert('Telefone invalido. Use DDD+numero, so digitos.'); return; }
+  if(v2 && !confirm('Vai adicionar o telefone JA COM V2 ATIVA (fluxo novo que fecha matricula sozinha). Use so com telefone de teste. Confirma?')) return;
   try{
     const r = await fetch('/webhook/chat-ia-auto-add',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({conta_id, telefone: tel, usuario: _u, observacao: obs})
+      body: JSON.stringify({conta_id, telefone: tel, usuario: _u, observacao: obs, fluxo_v2: v2})
     });
     const j = await r.json();
     if(!j.ok){ alert('Erro: '+ (j.erro||'desconhecido')); return; }
     document.getElementById('addTel').value = '';
     document.getElementById('addObs').value = '';
+    document.getElementById('addV2').checked = false;
     carregar();
   }catch(err){ alert('Falha: '+err.message); }
 }

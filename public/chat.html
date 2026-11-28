@@ -1321,6 +1321,7 @@ body,html{height:100%;margin:0;overflow:hidden;background:var(--bg);
             <button class="composer-ia" id="btnIA" onclick="pedirAjudaIA()" title="Ajuda da IA — sugere resposta baseada na conversa" data-feat="ajuda_ia"><i class="bi bi-stars"></i></button>
             <button class="composer-ia" id="btnIAPrev" onclick="previewIAAtendimento()" title="Preview: o que a IA de Atendimento responderia AGORA" style="background:linear-gradient(135deg,#10b981,#059669)"><i class="bi bi-robot"></i></button>
             <button class="composer-ia" id="btnIaAuto" onclick="alternarIaAuto()" title="Ativar IA Black Friday nessa conversa (ela passa a responder o cliente automaticamente)" data-feat="ia_auto_conversa" style="background:linear-gradient(135deg,#6366f1,#4338ca);position:relative"><i class="bi bi-cpu"></i></button>
+            <button class="composer-ia" id="btnIaV2" onclick="alternarIaV2()" title="Ativar IA V2 (API Matricula) nessa conversa — gera link de matricula sozinha. So use com telefone de TESTE." data-admin style="background:linear-gradient(135deg,#7c3aed,#5b21b6);position:relative"><i class="bi bi-magic"></i><span style="position:absolute;top:2px;right:2px;background:#fbbf24;color:#111827;font-size:.5rem;font-weight:800;padding:1px 3px;border-radius:999px;line-height:1">V2</span></button>
             <button class="composer-mn" id="btnMn" onclick="abrirManual()" title="Manual do Consultor — script guiado por perfil" data-feat="manual"><i class="bi bi-book-fill"></i></button>
             <button class="composer-tk" id="btnTk" onclick="abrirTarefas()" title="Tarefas do consultor — checklist da venda" style="display:none" data-feat="tarefas"><i class="bi bi-check2-square"></i><span class="tk-badge" id="tkBadge">0/9</span></button>
             <button class="composer-tri" id="btnTri" onclick="alternarTriagem()" title="Ativar/desativar triagem IA nessa conversa" data-feat="triagem"><i class="bi bi-funnel-fill"></i></button>
@@ -5113,6 +5114,7 @@ async function abrirConversa(id){
   if(typeof atualizarBadgeBotaoRetorno === 'function') atualizarBadgeBotaoRetorno();
   if(typeof atualizarBotaoTriagem === 'function') atualizarBotaoTriagem();
   if(typeof atualizarBotaoIaAuto === 'function') atualizarBotaoIaAuto();
+  if(typeof atualizarBotaoIaV2 === 'function') atualizarBotaoIaV2();
   ultimoRenderCount=0; mensagensNaoLidasScroll=0; atualizarBadgeDescer();
   renderConversas(qs('#busca').value.toLowerCase().trim());
   qs('#panelEmpty').style.display='none';
@@ -8762,6 +8764,63 @@ function atualizarBotaoIaAuto(){
   s.textContent = '@keyframes pulseGreen{0%,100%{box-shadow:0 0 0 0 rgba(16,185,129,.6)}50%{box-shadow:0 0 0 5px rgba(16,185,129,0)}}';
   document.head.appendChild(s);
 })();
+// === IA V2 (API Matricula) — ativar/desativar na conversa atual ===
+function atualizarBotaoIaV2(){
+  const b = document.getElementById('btnIaV2');
+  if(!b) return;
+  const v2 = !!(conversaAtiva && conversaAtiva.fluxo_v2);
+  if(v2){
+    b.style.background = 'linear-gradient(135deg,#7c3aed,#5b21b6)';
+    b.title = 'V2 ATIVA nessa conversa — clique para desativar e voltar pra V1';
+    b.innerHTML = '<i class="bi bi-magic"></i><span style="position:absolute;top:2px;right:2px;background:#10b981;color:#fff;font-size:.5rem;font-weight:800;padding:1px 3px;border-radius:999px;line-height:1">ON</span>';
+  } else {
+    b.style.background = 'linear-gradient(135deg,#7c3aed,#5b21b6);opacity:.65';
+    b.title = 'Ativar IA V2 (API Matricula) — fecha matricula sozinha. So teste.';
+    b.innerHTML = '<i class="bi bi-magic"></i><span style="position:absolute;top:2px;right:2px;background:#fbbf24;color:#111827;font-size:.5rem;font-weight:800;padding:1px 3px;border-radius:999px;line-height:1">V2</span>';
+  }
+}
+async function alternarIaV2(){
+  if(!conversaAtiva){ toast('Selecione uma conversa primeiro','warn'); return; }
+  const v2 = !!conversaAtiva.fluxo_v2;
+  const msg = v2
+    ? 'Desativar V2 nessa conversa? Volta pro fluxo V1 antigo na proxima mensagem.'
+    : 'ATIVAR V2 (API Matricula) nessa conversa?\n\nA IA vai tentar FECHAR A MATRICULA SOZINHA — gera link de pagamento real. So use em telefone de TESTE (o seu ou do time).';
+  if(!confirm(msg)) return;
+  const btn = document.getElementById('btnIaV2');
+  const htmlAntes = btn ? btn.innerHTML : '';
+  if(btn){ btn.disabled = true; btn.innerHTML = '<i class="bi bi-arrow-repeat" style="animation:sp-rot .8s linear infinite"></i>'; }
+  try {
+    const usuario = (typeof USUARIO!=='undefined' ? USUARIO : '') || localStorage.getItem('chat_usuario') || '';
+    // Se V2 vai ser ligada, garante que a IA ta ativa (add com fluxo_v2=true faz os dois)
+    if(!v2){
+      await api('/webhook/chat-ia-auto-add',{method:'POST', bodyObj:{
+        conta_id: conversaAtiva.conta_id,
+        telefone: conversaAtiva.telefone,
+        usuario,
+        fluxo_v2: true
+      }});
+    } else {
+      await api('/webhook/chat-ia-auto-v2-toggle',{method:'POST', bodyObj:{
+        conta_id: conversaAtiva.conta_id,
+        telefone: conversaAtiva.telefone,
+        fluxo_v2: false
+      }});
+    }
+    conversaAtiva.fluxo_v2 = !v2;
+    if(!v2) conversaAtiva.ia_ativa = true;
+    const na = conversas.find(x => x.id === conversaAtiva.id);
+    if(na){ na.fluxo_v2 = !v2; if(!v2) na.ia_ativa = true; }
+    toast(!v2 ? 'V2 ativada ⚡ proxima msg sera tratada pela API' : 'V2 desligada — volta pra V1', !v2 ? 'ok' : '');
+    atualizarBotaoIaV2();
+    atualizarBotaoIaAuto();
+    if(typeof renderConversas === 'function') renderConversas(qs('#busca')?.value?.toLowerCase()?.trim()||'');
+  } catch(e){
+    toast('Erro: ' + e.message, 'err');
+  } finally {
+    if(btn){ btn.disabled = false; }
+  }
+}
+
 async function alternarIaAuto(){
   if(!conversaAtiva){ toast('Selecione uma conversa primeiro','warn'); return; }
   const ativa = !!conversaAtiva.ia_ativa;
