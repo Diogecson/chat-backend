@@ -16,11 +16,18 @@ const USUARIO_IA = 'ia_blackfriday';
 // V2 usa usuario separado pra aparecer no painel qual IA respondeu
 // (ia_blackfriday = V1 / ia_blackfriday_v2 = V2 - API Matricula).
 const USUARIO_IA_V2 = 'ia_blackfriday_v2';
-const N8N_UPSTREAM = process.env.N8N_UPSTREAM || 'https://plano-acao-high-performace-n8n.szlqqi.easypanel.host';
-const IA_WEBHOOK = process.env.IA_BLACKFRIDAY_WEBHOOK || `${N8N_UPSTREAM}/webhook/ia-black-friday-chat`;
-// V2: fluxo com API de matricula (gera link e fecha sozinha, sem consultor).
-// Ativado por telefone via flag chat_ia_auto.fluxo_v2=true.
-const IA_WEBHOOK_V2 = process.env.IA_BLACKFRIDAY_WEBHOOK_V2 || `${N8N_UPSTREAM}/webhook/ia-black-friday-chat-v2`;
+// Funcoes dinamicas: le env TODA VEZ (nao cacheia no boot).
+// Previne problema de env setada DEPOIS do container iniciar — a
+// proxima chamada ja pega a nova URL sem precisar restart.
+function getN8NUpstream() {
+  return process.env.N8N_UPSTREAM || 'https://plano-acao-high-performace-n8n.szlqqi.easypanel.host';
+}
+function getIaWebhook() {
+  return process.env.IA_BLACKFRIDAY_WEBHOOK || `${getN8NUpstream()}/webhook/ia-black-friday-chat`;
+}
+function getIaWebhookV2() {
+  return process.env.IA_BLACKFRIDAY_WEBHOOK_V2 || `${getN8NUpstream()}/webhook/ia-black-friday-chat-v2`;
+}
 
 export async function ensureTable() {
   if (!hasDb()) return;
@@ -189,7 +196,7 @@ export async function processarInboundIa(fastify, { conta_id, telefone, texto, t
   const state = await getState(conta_id, telefone);
   if (!state || !state.ativo) return;
   const usarV2 = !!state.fluxo_v2;
-  const webhookURL = usarV2 ? IA_WEBHOOK_V2 : IA_WEBHOOK;
+  const webhookURL = usarV2 ? getIaWebhookV2() : getIaWebhook();
   console.log(`[ia-auto] ${conta_id}/${telefone} -> ${usarV2 ? 'V2' : 'V1'} webhook: ${webhookURL}`);
 
   const t0 = Date.now();
@@ -666,11 +673,12 @@ export default async function iaAutoRoutes(fastify) {
   fastify.get('/webhook/chat-ia-debug-env', async () => {
     return {
       ok: true,
-      N8N_UPSTREAM,
-      IA_WEBHOOK,
-      IA_WEBHOOK_V2,
+      N8N_UPSTREAM: getN8NUpstream(),
+      IA_WEBHOOK: getIaWebhook(),
+      IA_WEBHOOK_V2: getIaWebhookV2(),
       env_blackfriday: process.env.IA_BLACKFRIDAY_WEBHOOK || null,
       env_blackfriday_v2: process.env.IA_BLACKFRIDAY_WEBHOOK_V2 || null,
+      env_n8n_upstream: process.env.N8N_UPSTREAM || null,
     };
   });
 
