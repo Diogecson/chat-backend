@@ -17,10 +17,16 @@ function forceConta(contaIdReq) {
 
 // Splita conversa_id no formato "<conta_id>_<telefone>".
 // conta_id pode conter underscores (meta_123456), telefone é só dígitos no final.
-// Então quebra no ULTIMO underscore.
+// GOTCHA: algumas contas tem conta_id terminando em "_" no banco, então o
+// SQL (conta_id || '_' || telefone) gera "meta_..._" + "_" + "5511..." = "__5511...".
+// Detecta "__" primeiro e divide por ele; cai pro _ simples no caso padrao.
 function splitConversaId(req) {
   const convId = p(req, 'conversa_id');
   if (!convId) return { conta_id: null, telefone: null };
+  const idxDouble = convId.lastIndexOf('__');
+  if (idxDouble > 0) {
+    return { conta_id: convId.substring(0, idxDouble), telefone: convId.substring(idxDouble + 2) };
+  }
   const idx = convId.lastIndexOf('_');
   if (idx < 0) return { conta_id: null, telefone: null };
   return { conta_id: convId.substring(0, idx), telefone: convId.substring(idx + 1) };
