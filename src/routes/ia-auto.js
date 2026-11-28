@@ -190,6 +190,7 @@ export async function processarInboundIa(fastify, { conta_id, telefone, texto, t
   if (!state || !state.ativo) return;
   const usarV2 = !!state.fluxo_v2;
   const webhookURL = usarV2 ? IA_WEBHOOK_V2 : IA_WEBHOOK;
+  console.log(`[ia-auto] ${conta_id}/${telefone} -> ${usarV2 ? 'V2' : 'V1'} webhook: ${webhookURL}`);
 
   const t0 = Date.now();
   let saida = '';
@@ -659,6 +660,18 @@ export default async function iaAutoRoutes(fastify) {
     } catch (err) {
       return { ok: false, erro: err.message };
     }
+  });
+
+  // Debug: mostra qual URL o backend ESTA usando pra IA V1 e V2
+  fastify.get('/webhook/chat-ia-debug-env', async () => {
+    return {
+      ok: true,
+      N8N_UPSTREAM,
+      IA_WEBHOOK,
+      IA_WEBHOOK_V2,
+      env_blackfriday: process.env.IA_BLACKFRIDAY_WEBHOOK || null,
+      env_blackfriday_v2: process.env.IA_BLACKFRIDAY_WEBHOOK_V2 || null,
+    };
   });
 
   // Teste manual: simula receber uma msg
