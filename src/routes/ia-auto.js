@@ -669,6 +669,33 @@ export default async function iaAutoRoutes(fastify) {
     }
   });
 
+  // Debug: chama o webhook V2 direto pelo backend pra ver qual URL ele usa
+  // e qual erro vem (serve pra confirmar se o 404 e do backend ou do webhook).
+  fastify.get('/webhook/chat-ia-debug-call', async () => {
+    const url = getIaWebhookV2();
+    try {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chatInput: 'debug call', sessionId: 'dg-backend-debug' }),
+      });
+      const texto = await r.text();
+      return {
+        ok: true,
+        url_chamada: url,
+        http_status: r.status,
+        http_ok: r.ok,
+        resposta_preview: texto.substring(0, 500),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        url_chamada: url,
+        erro_fetch: err.message,
+      };
+    }
+  });
+
   // Debug: consulta estado real de 1 telefone no banco (ativo + fluxo_v2)
   // Uso: GET /webhook/chat-ia-debug-state?conta_id=XXX&telefone=YYY
   fastify.get('/webhook/chat-ia-debug-state', async (req) => {
