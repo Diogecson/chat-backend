@@ -106,11 +106,30 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
     </div>
     <div class="seletor">
       <label>Editando:</label>
+      <div style="position:relative;flex:1">
+        <i class="bi bi-search" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#94a3b8;font-size:.8rem;pointer-events:none"></i>
+        <input id="fUserBusca" type="text" placeholder="Buscar usuário…" autocomplete="off"
+               style="width:100%;padding:6px 10px 6px 30px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:.84rem;background:#f8fafc;outline:none;margin-bottom:6px"
+               oninput="fUserFiltrar(this.value)">
+      </div>
       <select id="fUser" onchange="trocarUser()">
         <option value="">— Padrão global (aplica a todos sem override) —</option>
       </select>
       <span class="info-tipo" id="tipoBadge">Padrão</span>
     </div>
+    <script>
+      function fUserFiltrar(q){
+        q = (q||'').trim().toLowerCase();
+        const sel = document.getElementById('fUser');
+        if(!sel) return;
+        Array.from(sel.options).forEach(opt => {
+          if(!opt.value){ opt.style.display = ''; return; }
+          opt.style.display = !q || opt.textContent.toLowerCase().includes(q) || opt.value.includes(q) ? '' : 'none';
+        });
+        const cur = sel.options[sel.selectedIndex];
+        if(cur && cur.style.display === 'none') sel.value = '';
+      }
+    </script>
     <div id="featBody">
       <div style="padding:40px;text-align:center;color:var(--muted)"><i class="bi bi-hourglass"></i> Carregando...</div>
     </div>

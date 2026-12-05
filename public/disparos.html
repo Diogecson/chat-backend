@@ -146,11 +146,30 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
 
       <div class="field">
         <label class="label">Consultor responsável <span style="color:#7b8aa0;font-weight:400;text-transform:none">(opcional — atribui os contatos automaticamente)</span></label>
+        <div style="position:relative;margin-bottom:6px">
+          <i class="bi bi-search" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#94a3b8;font-size:.8rem;pointer-events:none"></i>
+          <input id="fDonoBusca" type="text" placeholder="Filtrar consultor por nome ou @usuario…" autocomplete="off"
+                 style="width:100%;padding:7px 10px 7px 30px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:.84rem;background:#f8fafc;outline:none"
+                 oninput="fDonoFiltrar(this.value)">
+        </div>
         <select class="select" id="fDono">
           <option value="">— Nenhum (auto-atribuir quando cliente responder) —</option>
         </select>
         <div class="helper">Ao selecionar, cada contato do disparo já cai na fila deste consultor assim que a msg é enviada.</div>
       </div>
+      <script>
+        function fDonoFiltrar(q){
+          q = (q||'').trim().toLowerCase();
+          const sel = document.getElementById('fDono');
+          if(!sel) return;
+          Array.from(sel.options).forEach(opt => {
+            if(!opt.value){ opt.style.display = ''; return; }
+            opt.style.display = !q || opt.textContent.toLowerCase().includes(q) || opt.value.includes(q) ? '' : 'none';
+          });
+          const cur = sel.options[sel.selectedIndex];
+          if(cur && cur.style.display === 'none') sel.value = '';
+        }
+      </script>
 
       <div class="field" id="fVarsWrap" style="display:none">
         <label class="label">Variáveis do template</label>

@@ -1200,7 +1200,25 @@ body,html{height:100%;margin:0;overflow:hidden;background:var(--bg);
       </button>
     </div>
     <div class="sb-flt-consultor" data-admin>
-      <select id="fltConsultor" onchange="setFiltroConsultor(this.value)" title="Filtrar por consultor (só admin)">
+      <div class="sb-combo" id="fltConsultorCombo" style="position:relative;width:100%">
+        <button type="button" class="sb-combo-trigger" id="fltConsultorTrigger" onclick="toggleConsultorDropdown()"
+                title="Filtrar por consultor (só admin)"
+                style="width:100%;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;display:flex;align-items:center;gap:6px;font-size:.78rem;text-align:left">
+          <i class="bi bi-person-circle" style="color:#64748b"></i>
+          <span id="fltConsultorLabel" style="flex:1;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Todos consultores</span>
+          <i class="bi bi-chevron-down" style="color:#94a3b8;font-size:.72rem"></i>
+        </button>
+        <div id="fltConsultorPop" style="display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.14);z-index:100;max-height:380px;display:none;flex-direction:column">
+          <div style="padding:8px;border-bottom:1px solid var(--line);position:relative">
+            <i class="bi bi-search" style="position:absolute;left:18px;top:50%;transform:translateY(-50%);color:#94a3b8;font-size:.78rem;pointer-events:none"></i>
+            <input type="text" id="fltConsultorBusca" placeholder="Buscar consultor…" autocomplete="off"
+                   style="width:100%;padding:6px 10px 6px 28px;border:1px solid var(--line);border-radius:6px;font-size:.8rem;outline:none"
+                   oninput="renderConsultorDropdown()">
+          </div>
+          <div id="fltConsultorLista" style="overflow-y:auto;max-height:300px;padding:4px"></div>
+        </div>
+      </div>
+      <select id="fltConsultor" style="display:none" onchange="setFiltroConsultor(this.value)">
         <option value="">Todos consultores</option>
       </select>
     </div>
@@ -1447,6 +1465,12 @@ body,html{height:100%;margin:0;overflow:hidden;background:var(--bg);
         </div>
         <div>
           <label style="font-size:.72rem;color:#64748b;text-transform:uppercase;letter-spacing:.5px;font-weight:700;display:block;margin-bottom:4px">Atribuir a qual consultor</label>
+          <div style="position:relative;margin-bottom:6px">
+            <i class="bi bi-search" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#94a3b8;font-size:.8rem;pointer-events:none"></i>
+            <input id="ncAtendenteBusca" type="text" placeholder="Filtrar consultor…" autocomplete="off"
+                   style="width:100%;padding:7px 10px 7px 30px;border:1.5px solid var(--line);border-radius:8px;font-size:.82rem;background:#f8fafc;outline:none"
+                   oninput="ncFiltrarAtendente(this.value)">
+          </div>
           <select class="dm-select" id="ncAtendente"><option value="">— Deixar sem dono —</option></select>
         </div>
         <div>
@@ -1486,6 +1510,12 @@ body,html{height:100%;margin:0;overflow:hidden;background:var(--bg);
           <div class="dm-radio-body">
             <div class="dm-radio-title"><i class="bi bi-person-fill"></i> Enviar tudo pra 1 consultor</div>
             <div class="dm-radio-sub">Todas as conversas vão pra um consultor específico que você escolher.</div>
+            <div style="position:relative;margin-top:10px">
+              <i class="bi bi-search" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#94a3b8;font-size:.8rem;pointer-events:none"></i>
+              <input id="dmAtendBusca" type="text" placeholder="Buscar consultor…" autocomplete="off" disabled
+                     style="width:100%;padding:7px 10px 7px 30px;border:1.5px solid var(--line);border-radius:8px;font-size:.82rem;background:#f8fafc;outline:none;margin-bottom:6px"
+                     oninput="dmFiltrarAtendente(this.value)">
+            </div>
             <select class="dm-select" id="dmAtendente" disabled>
               <option value="">Escolha o consultor...</option>
             </select>
@@ -1497,6 +1527,12 @@ body,html{height:100%;margin:0;overflow:hidden;background:var(--bg);
             <div class="dm-radio-title"><i class="bi bi-person-check-fill"></i> Dividir entre consultores selecionados</div>
             <div class="dm-radio-sub">Round-robin apenas entre os consultores marcados abaixo.</div>
             <div id="dmSelecArea" style="margin-top:10px;display:none">
+              <div style="position:relative;margin-bottom:6px">
+                <i class="bi bi-search" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#94a3b8;font-size:.8rem;pointer-events:none"></i>
+                <input id="dmSelecBusca" type="text" placeholder="Filtrar consultor…" autocomplete="off"
+                       style="width:100%;padding:6px 10px 6px 30px;border:1.5px solid var(--line);border-radius:8px;font-size:.78rem;background:#fff;outline:none"
+                       oninput="dmFiltrarSelec(this.value)">
+              </div>
               <div style="display:flex;gap:6px;margin-bottom:6px">
                 <button type="button" class="dm-btn-cancel" style="padding:4px 10px;font-size:.75rem" onclick="dmMarcarTodos(true)"><i class="bi bi-check2-square"></i> Todos</button>
                 <button type="button" class="dm-btn-cancel" style="padding:4px 10px;font-size:.75rem" onclick="dmMarcarTodos(false)"><i class="bi bi-square"></i> Nenhum</button>
@@ -2077,7 +2113,13 @@ body,html{height:100%;margin:0;overflow:hidden;background:var(--bg);
       <button class="mp-head-btn" onclick="tfFechar()" style="background:#f0f2f7;border:none;width:28px;height:28px;border-radius:8px;cursor:pointer;color:#7b8aa0"><i class="bi bi-x-lg"></i></button>
     </div>
     <div class="tf-body">
-      <div style="font-size:.82rem;color:var(--muted);margin-bottom:12px">Escolha quem vai atender daqui pra frente:</div>
+      <div style="font-size:.82rem;color:var(--muted);margin-bottom:8px">Escolha quem vai atender daqui pra frente:</div>
+      <div class="tf-busca-wrap" style="position:relative;margin-bottom:10px">
+        <i class="bi bi-search" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:#94a3b8;font-size:.9rem"></i>
+        <input id="tfBusca" type="text" placeholder="Buscar por nome ou @usuario…" autocomplete="off"
+               style="width:100%;padding:9px 12px 9px 34px;border:1.5px solid #e2e8f0;border-radius:10px;font-size:.88rem;outline:none;background:#f8fafc"
+               oninput="tfRenderLista()">
+      </div>
       <div id="tfLista" style="max-height:340px;overflow-y:auto"></div>
     </div>
     <div class="tf-foot">
@@ -3693,7 +3735,60 @@ function popularFiltroConsultor(){
   const prev = sel.value;
   sel.innerHTML = '<option value="">Todos consultores</option>' + atd.map(a => `<option value="${escapeHtml((a.usuario||'').toLowerCase())}">${escapeHtml(a.nome||a.usuario)}</option>`).join('');
   if(prev) sel.value = prev;
+  // Sincroniza label do combo visual
+  const lbl = document.getElementById('fltConsultorLabel');
+  if(lbl){
+    const opt = sel.options[sel.selectedIndex];
+    lbl.textContent = opt ? opt.textContent : 'Todos consultores';
+  }
 }
+
+// ===== Combo customizado de consultor (sidebar) com busca =====
+function toggleConsultorDropdown(){
+  const pop = document.getElementById('fltConsultorPop');
+  if(!pop) return;
+  const aberto = pop.style.display === 'flex';
+  if(aberto){ pop.style.display = 'none'; return; }
+  renderConsultorDropdown();
+  pop.style.display = 'flex';
+  setTimeout(() => document.getElementById('fltConsultorBusca')?.focus(), 80);
+}
+function fecharConsultorDropdown(){
+  const pop = document.getElementById('fltConsultorPop');
+  if(pop) pop.style.display = 'none';
+}
+function renderConsultorDropdown(){
+  const lista = document.getElementById('fltConsultorLista');
+  const sel = document.getElementById('fltConsultor');
+  if(!lista || !sel) return;
+  const q = (document.getElementById('fltConsultorBusca')?.value || '').trim().toLowerCase();
+  const curValor = sel.value || '';
+  const items = Array.from(sel.options)
+    .filter(o => !q || o.textContent.toLowerCase().includes(q) || (o.value||'').includes(q))
+    .map(o => {
+      const ativo = o.value === curValor;
+      return `<div class="sb-combo-item${ativo?' active':''}" onclick="escolherConsultor('${escapeAttr(o.value)}')"
+              style="padding:7px 10px;border-radius:6px;cursor:pointer;font-size:.82rem;display:flex;align-items:center;gap:6px;${ativo?'background:#e7f0fe;color:var(--meta);font-weight:700':''}"
+              onmouseover="this.style.background='${ativo?'#dbeafe':'#f1f5f9'}'"
+              onmouseout="this.style.background='${ativo?'#e7f0fe':''}'">
+              ${ativo?'<i class="bi bi-check2"></i>':'<i class="bi bi-dot" style="color:#cbd5e1"></i>'}
+              <span>${escapeHtml(o.textContent)}</span>
+            </div>`;
+    }).join('');
+  lista.innerHTML = items || '<div style="padding:12px;text-align:center;color:var(--muted);font-size:.78rem">Nenhum resultado</div>';
+}
+function escolherConsultor(v){
+  const sel = document.getElementById('fltConsultor');
+  if(sel){ sel.value = v; setFiltroConsultor(v); }
+  const lbl = document.getElementById('fltConsultorLabel');
+  if(lbl && sel){ const opt = sel.options[sel.selectedIndex]; lbl.textContent = opt ? opt.textContent : 'Todos consultores'; }
+  fecharConsultorDropdown();
+}
+// Fecha ao clicar fora
+document.addEventListener('click', e => {
+  const combo = document.getElementById('fltConsultorCombo');
+  if(combo && !combo.contains(e.target)) fecharConsultorDropdown();
+});
 
 let ATENDENTES_CACHE = [];
 async function carregarAtendentes(){
@@ -3897,6 +3992,9 @@ function abrirDistModal(){
     </label>`;
   }).join('');
   dmAtualizarContagemSelec();
+  // Reset buscas
+  const b1 = document.getElementById('dmAtendBusca'); if(b1) b1.value = '';
+  const b2 = document.getElementById('dmSelecBusca'); if(b2) b2.value = '';
   // Reset modo
   document.querySelector('input[name="dmModo"][value="equipe"]').checked = true;
   dmSetModo('equipe');
@@ -3910,12 +4008,40 @@ function fecharDistModal(){
 function dmSetModo(modo){
   const sel = document.getElementById('dmAtendente');
   if(sel) sel.disabled = modo !== 'atendente';
+  const buscaAt = document.getElementById('dmAtendBusca');
+  if(buscaAt){ buscaAt.disabled = modo !== 'atendente'; if(modo !== 'atendente'){ buscaAt.value = ''; dmFiltrarAtendente(''); } }
   const area = document.getElementById('dmSelecArea');
   if(area) area.style.display = modo === 'selecionados' ? 'block' : 'none';
 }
 
+function dmFiltrarAtendente(q){
+  q = (q||'').trim().toLowerCase();
+  const sel = document.getElementById('dmAtendente');
+  if(!sel) return;
+  Array.from(sel.options).forEach(opt => {
+    if(!opt.value){ opt.style.display = ''; return; } // "Escolha o consultor..."
+    opt.style.display = !q || opt.textContent.toLowerCase().includes(q) || opt.value.includes(q) ? '' : 'none';
+  });
+  // Se a opção atual sumiu, limpa seleção
+  const cur = sel.options[sel.selectedIndex];
+  if(cur && cur.style.display === 'none') sel.value = '';
+}
+
+function dmFiltrarSelec(q){
+  q = (q||'').trim().toLowerCase();
+  document.querySelectorAll('#dmSelecLista label').forEach(lbl => {
+    const txt = lbl.textContent.toLowerCase();
+    const val = (lbl.querySelector('input')?.value || '').toLowerCase();
+    lbl.style.display = !q || txt.includes(q) || val.includes(q) ? '' : 'none';
+  });
+}
+
 function dmMarcarTodos(valor){
-  document.querySelectorAll('.dm-selec-chk').forEach(cb => cb.checked = valor);
+  document.querySelectorAll('#dmSelecLista label').forEach(lbl => {
+    if(lbl.style.display === 'none') return; // só os visíveis
+    const cb = lbl.querySelector('input.dm-selec-chk');
+    if(cb) cb.checked = valor;
+  });
   dmAtualizarContagemSelec();
 }
 
@@ -4135,6 +4261,8 @@ async function abrirNovoContatoModal(){
   document.getElementById('ncTplPreview').style.display = 'none';
   const busca = document.getElementById('ncTplBusca');
   if(busca) busca.value = '';
+  const buscaAt = document.getElementById('ncAtendenteBusca');
+  if(buscaAt){ buscaAt.value = ''; ncFiltrarAtendente(''); }
   // Carrega templates da conta selecionada
   await ncCarregarTemplates();
   document.getElementById('ncBack').classList.add('on');
@@ -4142,6 +4270,18 @@ async function abrirNovoContatoModal(){
 
 function fecharNovoContatoModal(){
   document.getElementById('ncBack').classList.remove('on');
+}
+
+function ncFiltrarAtendente(q){
+  q = (q||'').trim().toLowerCase();
+  const sel = document.getElementById('ncAtendente');
+  if(!sel) return;
+  Array.from(sel.options).forEach(opt => {
+    if(!opt.value){ opt.style.display = ''; return; } // "— Deixar sem dono —"
+    opt.style.display = !q || opt.textContent.toLowerCase().includes(q) || opt.value.includes(q) ? '' : 'none';
+  });
+  const cur = sel.options[sel.selectedIndex];
+  if(cur && cur.style.display === 'none') sel.value = '';
 }
 
 async function ncTrocarConta(){
@@ -6519,8 +6659,10 @@ let tfSelecionado = '';
 function tfAbrir(){
   if(!conversaAtiva){ toast('Abra uma conversa primeiro','err'); return; }
   tfSelecionado = conversaAtiva.dono || '';
+  const busca = document.getElementById('tfBusca'); if(busca) busca.value = '';
   tfRenderLista();
   qs('#tfBack').classList.add('on');
+  setTimeout(() => { if(busca) busca.focus(); }, 180);
 }
 function tfFechar(){ qs('#tfBack').classList.remove('on'); }
 function tfRenderLista(){
@@ -6529,7 +6671,15 @@ function tfRenderLista(){
     qs('#tfLista').innerHTML = '<div style="text-align:center;color:var(--muted);padding:20px">Nenhum atendente ativo.</div>';
     return;
   }
-  qs('#tfLista').innerHTML = ativos.map(a => {
+  const q = (document.getElementById('tfBusca')?.value || '').trim().toLowerCase();
+  const filtrados = q
+    ? ativos.filter(a => (a.nome||'').toLowerCase().includes(q) || (a.usuario||'').toLowerCase().includes(q))
+    : ativos;
+  if(!filtrados.length){
+    qs('#tfLista').innerHTML = '<div style="text-align:center;color:var(--muted);padding:20px"><i class="bi bi-search"></i> Nenhum resultado para "'+escapeHtml(q)+'"</div>';
+    return;
+  }
+  qs('#tfLista').innerHTML = filtrados.map(a => {
     const sel = String(a.usuario||'').toLowerCase() === String(tfSelecionado||'').toLowerCase() ? ' active' : '';
     const ini = iniciais(a.nome||a.usuario);
     const foto = a.foto_url ? normalizarUrlFoto(a.foto_url) : '';
