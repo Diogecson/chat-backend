@@ -3328,7 +3328,13 @@ async function carregarConversas(reset){
     conversas.sort((a,b)=>new Date(b.ultima_hora||0)-new Date(a.ultima_hora||0));
     PAG_CONV.offset = (PAG_CONV.offset|0) + novas.length;
     PAG_CONV.total_filtrado = parseInt(r.total_filtrado||0);
-    PAG_CONV.has_more = !!r.has_more;
+    // Backend não devolve has_more explicito — calcula pelo offset vs total,
+    // com fallback pela própria página (se veio menos que 1 pagina, acabou).
+    PAG_CONV.has_more = (typeof r.has_more === 'boolean')
+      ? r.has_more
+      : (PAG_CONV.total_filtrado > 0
+          ? (PAG_CONV.offset < PAG_CONV.total_filtrado)
+          : (novas.length >= PAGE_SIZE_CONV));
     ULTIMO_DELTA_TS = new Date().toISOString();
     // Cache da primeira página (só pra abertura rápida na próxima sessão)
     if(reset) convCacheSet(conversas.slice(0, PAGE_SIZE_CONV));
