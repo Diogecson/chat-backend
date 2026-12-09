@@ -139,23 +139,52 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
 
       <div class="field">
         <label class="label">Template HSM aprovado</label>
-        <select class="select" id="fTpl" onchange="onTplChange()"><option value="">— selecione uma conta primeiro —</option></select>
+        <!-- Combobox customizado: substitui o select nativo pra permitir preview no hover.
+             O #fTpl (hidden) continua sendo lido pelo código legado. -->
+        <div class="tpl-combo" id="tplCombo" style="position:relative">
+          <button type="button" class="tpl-trigger" id="tplTrigger" onclick="tplToggle()"
+                  style="width:100%;padding:9px 12px;border:1.5px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:.88rem;text-align:left">
+            <i class="bi bi-file-earmark-text" style="color:var(--meta)"></i>
+            <span id="tplLabel" style="flex:1;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">— selecione uma conta primeiro —</span>
+            <i class="bi bi-chevron-down" style="color:#94a3b8;font-size:.78rem"></i>
+          </button>
+          <div id="tplPop" style="display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(7,28,60,.18);z-index:100;flex-direction:column;max-height:420px">
+            <div style="padding:8px;border-bottom:1px solid var(--line);position:relative">
+              <i class="bi bi-search" style="position:absolute;left:18px;top:50%;transform:translateY(-50%);color:#94a3b8;font-size:.8rem;pointer-events:none"></i>
+              <input type="text" id="tplBusca" placeholder="Buscar template…" autocomplete="off"
+                     style="width:100%;padding:7px 10px 7px 30px;border:1px solid var(--line);border-radius:6px;font-size:.84rem;outline:none"
+                     oninput="tplRender()">
+            </div>
+            <div id="tplLista" style="overflow-y:auto;max-height:340px;padding:4px"></div>
+          </div>
+          <!-- Painel flutuante de preview (aparece ao hover em um item da lista) -->
+          <div id="tplHoverPreview" style="display:none;position:fixed;background:#0f1b2d;color:#fff;border-radius:10px;box-shadow:0 14px 40px rgba(0,0,0,.35);padding:12px 14px;max-width:360px;font-size:.78rem;line-height:1.5;z-index:200;pointer-events:none;white-space:pre-wrap"></div>
+        </div>
+        <!-- select hidden mantém compatibilidade com código que lê qs('#fTpl').value -->
+        <select id="fTpl" style="display:none" onchange="onTplChange()"><option value="">— selecione uma conta primeiro —</option></select>
         <div id="fTplQualidade" style="margin-top:6px;font-size:.78rem;display:none"></div>
-        <div class="helper">Templates com status APPROVED aparecem aqui. Só eles podem enviar fora da janela 24h.</div>
+        <div class="helper">Templates com status APPROVED aparecem aqui. Passe o mouse em cima pra ver o texto completo.</div>
       </div>
 
       <div class="field">
-        <label class="label">Consultor responsável <span style="color:#7b8aa0;font-weight:400;text-transform:none">(opcional — atribui os contatos automaticamente)</span></label>
+        <label class="label" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <span>Consultor ou grupo responsável <span style="color:#7b8aa0;font-weight:400;text-transform:none">(opcional — atribui os contatos automaticamente)</span></span>
+          <button type="button" onclick="gaAbrirModal()"
+                  style="background:#eff6ff;border:1.5px solid #93c5fd;color:#1e40af;padding:5px 12px;border-radius:8px;font-size:.74rem;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:6px;text-transform:none;letter-spacing:.2px"
+                  title="Criar / editar grupos de atendimento (round-robin)">
+            <i class="bi bi-people-fill"></i> Gerenciar grupos
+          </button>
+        </label>
         <div style="position:relative;margin-bottom:6px">
           <i class="bi bi-search" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#94a3b8;font-size:.8rem;pointer-events:none"></i>
-          <input id="fDonoBusca" type="text" placeholder="Filtrar consultor por nome ou @usuario…" autocomplete="off"
+          <input id="fDonoBusca" type="text" placeholder="Filtrar consultor ou grupo…" autocomplete="off"
                  style="width:100%;padding:7px 10px 7px 30px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:.84rem;background:#f8fafc;outline:none"
                  oninput="fDonoFiltrar(this.value)">
         </div>
         <select class="select" id="fDono">
           <option value="">— Nenhum (auto-atribuir quando cliente responder) —</option>
         </select>
-        <div class="helper">Ao selecionar, cada contato do disparo já cai na fila deste consultor assim que a msg é enviada.</div>
+        <div class="helper">Consultor: cada contato cai pra ele. Grupo: round-robin automático entre os consultores do grupo.</div>
       </div>
       <script>
         function fDonoFiltrar(q){
@@ -1052,13 +1081,323 @@ function removerEtiqDisparo(et){
   });
 })();
 
+// ============================================================
+// ============  GRUPOS DE ATENDIMENTO (CRUD + UI)  ===========
+// ============================================================
+const URL_GRUPOS_LIST   = URL_BASE + '/webhook/chat-grupos-list';
+const URL_GRUPO_SAVE    = URL_BASE + '/webhook/chat-grupo-save';
+const URL_GRUPO_DELETE  = URL_BASE + '/webhook/chat-grupo-delete';
+let _GRUPOS = [];        // [{id, nome, membros:[usuario,...]}]
+let _gaEditando = null;  // objeto do grupo em edição no form (ou null = criar novo)
+
+async function carregarGrupos(){
+  try{
+    const r = await api(URL_GRUPOS_LIST);
+    _GRUPOS = (r.grupos||[]).map(g => ({
+      id: g.id, nome: g.nome,
+      membros: Array.isArray(g.membros) ? g.membros : [],
+    }));
+  }catch(_){ _GRUPOS = []; }
+  renderDropdownConsultores(); // injeta <optgroup> de grupos no #fDono
+}
+
+// Modal "Gerenciar grupos"
+function gaAbrirModal(){
+  _gaEditando = null;
+  gaResetForm();
+  gaRenderLista();
+  document.getElementById('gaBack').style.display = 'flex';
+}
+function gaFecharModal(){
+  document.getElementById('gaBack').style.display = 'none';
+}
+function gaResetForm(){
+  document.getElementById('gaFormTitulo').textContent = 'Novo grupo';
+  document.getElementById('gaNome').value = '';
+  document.getElementById('gaIdEdit').value = '';
+  document.getElementById('gaMembrosBusca').value = '';
+  gaRenderMembros('');
+  document.getElementById('gaBtnSalvar').textContent = 'Criar grupo';
+  document.getElementById('gaBtnCancelar').style.display = 'none';
+}
+function gaCancelarEdicao(){
+  _gaEditando = null;
+  gaResetForm();
+}
+function gaEditar(id){
+  const g = _GRUPOS.find(x => x.id === id); if(!g) return;
+  _gaEditando = g;
+  document.getElementById('gaFormTitulo').textContent = 'Editar: ' + g.nome;
+  document.getElementById('gaNome').value = g.nome;
+  document.getElementById('gaIdEdit').value = g.id;
+  document.getElementById('gaMembrosBusca').value = '';
+  gaRenderMembros('');
+  document.getElementById('gaBtnSalvar').textContent = 'Salvar alterações';
+  document.getElementById('gaBtnCancelar').style.display = 'inline-flex';
+}
+async function gaDeletar(id){
+  const g = _GRUPOS.find(x => x.id === id); if(!g) return;
+  if(!confirm('Excluir o grupo "' + g.nome + '"? Isso NÃO afeta campanhas já disparadas.')) return;
+  try{
+    const r = await api(URL_GRUPO_DELETE, {method:'POST', bodyObj:{id}});
+    if(!r.ok){ toast('Erro: '+(r.erro||''),'err'); return; }
+    toast('Grupo excluído.','ok');
+    if(_gaEditando && _gaEditando.id === id) gaResetForm();
+    await carregarGrupos();
+    gaRenderLista();
+  }catch(e){ toast('Erro: '+e.message,'err'); }
+}
+
+function gaRenderLista(){
+  const el = document.getElementById('gaLista');
+  if(!_GRUPOS.length){
+    el.innerHTML = '<div style="padding:18px;text-align:center;color:#7b8aa0;font-size:.84rem;border:2px dashed #e2e8f0;border-radius:10px"><i class="bi bi-people"></i> Nenhum grupo ainda — crie o primeiro aqui ao lado</div>';
+    return;
+  }
+  el.innerHTML = _GRUPOS.map(g => {
+    const qt = (g.membros||[]).length;
+    return '<div class="ga-card" style="background:#f8fafc;border:1.5px solid #e6ebf2;border-radius:10px;padding:10px 12px;margin-bottom:8px">'
+      + '<div style="display:flex;align-items:center;gap:10px">'
+      +   '<div style="flex:1;min-width:0">'
+      +     '<div style="font-weight:800;color:var(--blue);font-size:.92rem">'+escapeHtml(g.nome)+'</div>'
+      +     '<div style="font-size:.74rem;color:#64748b;margin-top:2px"><b>'+qt+'</b> '+(qt===1?'consultor':'consultores')+'</div>'
+      +   '</div>'
+      +   '<button type="button" onclick="gaEditar('+g.id+')" style="background:#fff;border:1.5px solid var(--meta);color:var(--meta);padding:5px 10px;border-radius:7px;font-weight:800;font-size:.72rem;cursor:pointer"><i class="bi bi-pencil"></i> Editar</button>'
+      +   '<button type="button" onclick="gaDeletar('+g.id+')" style="background:#fee2e2;border:1.5px solid #fca5a5;color:#991b1b;padding:5px 10px;border-radius:7px;font-weight:800;font-size:.72rem;cursor:pointer"><i class="bi bi-trash"></i></button>'
+      + '</div>'
+      + '</div>';
+  }).join('');
+}
+
+function gaRenderMembros(filtro){
+  const q = (filtro||'').trim().toLowerCase();
+  const el = document.getElementById('gaMembrosLista');
+  const atd = (_ATENDENTES_RAW||[]).slice()
+    .filter(a => a.ativo !== false)
+    .sort((a,b) => String(a.nome||a.usuario||'').localeCompare(String(b.nome||b.usuario||'')));
+  const marcados = new Set((_gaEditando?.membros || []).map(x => String(x).toLowerCase()));
+  // Mantém marcados locais depois de edição do form
+  const marcadosAgora = new Set(
+    Array.from(document.querySelectorAll('#gaMembrosLista input.ga-chk:checked')).map(i => i.value)
+  );
+  const usar = (marcadosAgora.size || !_gaEditando) ? marcadosAgora : marcados;
+  const filtered = atd.filter(a => {
+    if(!q) return true;
+    const nome = String(a.nome||a.usuario||'').toLowerCase();
+    const user = String(a.usuario||'').toLowerCase();
+    return nome.includes(q) || user.includes(q);
+  });
+  if(!filtered.length){
+    el.innerHTML = '<div style="padding:16px;text-align:center;color:#7b8aa0;font-size:.78rem">Nenhum consultor encontrado</div>';
+    return;
+  }
+  el.innerHTML = filtered.map(a => {
+    const u = String(a.usuario||'').toLowerCase();
+    const checked = usar.has(u) ? ' checked' : '';
+    return '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer;font-size:.82rem" onmouseover="this.style.background=\'#f1f5f9\'" onmouseout="this.style.background=\'\'">'
+      + '<input type="checkbox" class="ga-chk" value="'+escapeHtml(u)+'"'+checked+'>'
+      + '<span>'+escapeHtml(a.nome||a.usuario)+' <small style="color:#94a3b8">@'+escapeHtml(a.usuario)+'</small></span>'
+      + '</label>';
+  }).join('');
+}
+
+async function gaSalvar(){
+  const nome = document.getElementById('gaNome').value.trim();
+  const id = document.getElementById('gaIdEdit').value ? Number(document.getElementById('gaIdEdit').value) : null;
+  const membros = Array.from(document.querySelectorAll('#gaMembrosLista input.ga-chk:checked')).map(i => i.value);
+  if(!nome){ toast('Dê um nome ao grupo','err'); return; }
+  if(!membros.length){ toast('Marque pelo menos 1 consultor','err'); return; }
+  const btn = document.getElementById('gaBtnSalvar');
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Salvando…';
+  try{
+    const r = await api(URL_GRUPO_SAVE, {method:'POST', bodyObj:{id, nome, membros, usuario: USUARIO}});
+    if(!r.ok){ toast('Erro: '+(r.erro||''),'err'); return; }
+    toast(id ? 'Grupo atualizado.' : 'Grupo criado.','ok');
+    await carregarGrupos();
+    gaRenderLista();
+    gaResetForm();
+  }catch(e){ toast('Erro: '+e.message,'err'); }
+  finally{ btn.disabled = false; btn.textContent = old; }
+}
+
+// Sobrescreve renderDropdownConsultores pra prepender grupos no <select #fDono>
+const _renderOrig = renderDropdownConsultores;
+renderDropdownConsultores = function(){
+  _renderOrig();
+  const sel = qs('#fDono');
+  if(!sel) return;
+  if(!_GRUPOS.length) return;
+  // Insere optgroup no topo com grupos (mantém a opção "— Nenhum —" acima)
+  const first = sel.firstElementChild; // <option value="">
+  const og = document.createElement('optgroup');
+  og.label = '📌 GRUPOS DE ATENDIMENTO';
+  _GRUPOS.forEach(g => {
+    const o = document.createElement('option');
+    o.value = 'grupo:'+g.id;
+    o.textContent = g.nome + ' (' + (g.membros||[]).length + ')';
+    og.appendChild(o);
+  });
+  sel.insertBefore(og, first.nextSibling);
+};
+
+// ============================================================
+// =======  COMBOBOX CUSTOM DE TEMPLATE COM PREVIEW  ==========
+// ============================================================
+function tplToggle(){
+  const pop = document.getElementById('tplPop');
+  if(!pop) return;
+  const aberto = pop.style.display === 'flex';
+  if(aberto){ tplFechar(); return; }
+  tplRender();
+  pop.style.display = 'flex';
+  setTimeout(() => document.getElementById('tplBusca')?.focus(), 80);
+}
+function tplFechar(){
+  const pop = document.getElementById('tplPop'); if(pop) pop.style.display = 'none';
+  tplEsconderPreview();
+}
+function tplTextoBody(t){
+  const body = (t.components||[]).find(c => String(c.type||'').toUpperCase() === 'BODY');
+  return body ? (body.text || '') : '';
+}
+function tplRender(){
+  const el = document.getElementById('tplLista');
+  const sel = document.getElementById('fTpl');
+  if(!el || !sel) return;
+  if(!templates || !templates.length){
+    el.innerHTML = '<div style="padding:12px;text-align:center;color:#7b8aa0;font-size:.78rem">— nenhum template —</div>';
+    return;
+  }
+  const q = (document.getElementById('tplBusca')?.value || '').trim().toLowerCase();
+  const curIdx = sel.value;
+  const items = templates
+    .map((t, i) => ({t, i}))
+    .filter(({t}) => !q || t.name.toLowerCase().includes(q) || (t.language||'').toLowerCase().includes(q))
+    .map(({t, i}) => {
+      const st = (t.status||'?').toUpperCase();
+      const body = tplTextoBody(t).replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      const ativo = String(i) === String(curIdx);
+      const canPick = st === 'APPROVED';
+      const bg = ativo ? '#e7f0fe' : '';
+      const corStatus = st==='APPROVED' ? '#16a34a' : (st==='PAUSED'?'#f59e0b':'#dc2626');
+      return `<div class="tpl-item" data-idx="${i}" data-body="${encodeURIComponent(body)}"
+                   style="padding:8px 10px;border-radius:6px;cursor:${canPick?'pointer':'not-allowed'};opacity:${canPick?1:.5};font-size:.82rem;display:flex;align-items:center;gap:8px;background:${bg}"
+                   onmouseover="tplMostrarPreview(event, this)"
+                   onmouseout="tplEsconderPreview()"
+                   onclick="${canPick?('tplEscolher('+i+')'):'void(0)'}">
+                <i class="bi bi-file-earmark-text" style="color:${canPick?'var(--meta)':'#94a3b8'}"></i>
+                <div style="flex:1;min-width:0">
+                  <div style="font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(t.name)}</div>
+                  <div style="font-size:.7rem;color:#64748b">${escapeHtml(t.language||'')} · <b style="color:${corStatus}">${st}</b></div>
+                </div>
+                ${ativo?'<i class="bi bi-check2 text-primary"></i>':''}
+              </div>`;
+    }).join('');
+  el.innerHTML = items || '<div style="padding:12px;text-align:center;color:#7b8aa0;font-size:.78rem">Nenhum resultado</div>';
+}
+function tplEscolher(i){
+  const sel = document.getElementById('fTpl');
+  sel.value = String(i);
+  // Dispara onchange como se fosse interação nativa
+  sel.dispatchEvent(new Event('change'));
+  // Atualiza label do combobox
+  const t = templates[i];
+  const lbl = document.getElementById('tplLabel');
+  if(lbl && t) lbl.textContent = t.name + ' (' + (t.language||'') + ')';
+  tplFechar();
+}
+function tplMostrarPreview(ev, item){
+  const prev = document.getElementById('tplHoverPreview');
+  if(!prev) return;
+  const bodyEnc = item.getAttribute('data-body') || '';
+  const body = decodeURIComponent(bodyEnc);
+  if(!body){ tplEsconderPreview(); return; }
+  prev.innerHTML = body;
+  prev.style.display = 'block';
+  // Posiciona à direita do item; se não couber, à esquerda
+  const r = item.getBoundingClientRect();
+  const w = 340;
+  let left = r.right + 12;
+  if(left + w > window.innerWidth) left = Math.max(10, r.left - w - 12);
+  let top = r.top;
+  const prevH = prev.offsetHeight || 200;
+  if(top + prevH > window.innerHeight - 10) top = Math.max(10, window.innerHeight - prevH - 10);
+  prev.style.left = left + 'px';
+  prev.style.top = top + 'px';
+}
+function tplEsconderPreview(){
+  const prev = document.getElementById('tplHoverPreview'); if(prev) prev.style.display = 'none';
+}
+// Fecha ao clicar fora
+document.addEventListener('click', e => {
+  const combo = document.getElementById('tplCombo');
+  if(combo && !combo.contains(e.target)) tplFechar();
+});
+// Reage ao #fTpl mudar por código legado (onContaChange re-popula): atualiza label
+(function hookFTpl(){
+  const sel = document.getElementById('fTpl');
+  if(!sel) return;
+  new MutationObserver(() => {
+    const lbl = document.getElementById('tplLabel');
+    if(!lbl) return;
+    const idx = sel.value;
+    if(idx === '' || !templates[Number(idx)]){
+      // Se não tem opção selecionada, usa texto da 1ª option (ex: "— selecione —")
+      const first = sel.options[0];
+      lbl.textContent = first ? first.textContent : '— selecione —';
+      return;
+    }
+    const t = templates[Number(idx)];
+    lbl.textContent = t.name + ' (' + (t.language||'') + ')';
+  }).observe(sel, {childList:true, attributes:true, attributeFilter:['value']});
+})();
+
 // ======== INIT ========
 carregarContas();
 carregarEtiquetasDatalist();
 carregarAtendentes();
+carregarGrupos();
 carregarCampanhas();
 setInterval(carregarCampanhas, 15000); // refresh a cada 15s
 </script>
+
+<!-- ============ Modal: Gerenciar grupos de atendimento ============ -->
+<div id="gaBack" style="display:none;position:fixed;inset:0;background:rgba(15,27,45,.6);backdrop-filter:blur(2px);z-index:300;align-items:center;justify-content:center;padding:20px" onclick="if(event.target===this) gaFecharModal()">
+  <div style="background:#fff;border-radius:14px;max-width:960px;width:100%;max-height:90vh;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.3)">
+    <div style="padding:16px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;background:linear-gradient(100deg,var(--blue),var(--blue-700));color:#fff">
+      <h3 style="margin:0;font-size:1.05rem;font-weight:800;display:flex;align-items:center;gap:8px"><i class="bi bi-people-fill"></i> Grupos de atendimento</h3>
+      <button type="button" onclick="gaFecharModal()" style="background:rgba(255,255,255,.15);border:none;color:#fff;width:32px;height:32px;border-radius:8px;cursor:pointer"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div style="padding:18px 20px;overflow-y:auto;display:grid;grid-template-columns:1fr 1.2fr;gap:20px">
+      <!-- Coluna esquerda: lista de grupos existentes -->
+      <div>
+        <h4 style="margin:0 0 10px 0;font-size:.86rem;color:#64748b;text-transform:uppercase;letter-spacing:1px;font-weight:800"><i class="bi bi-list-check"></i> Grupos existentes</h4>
+        <div id="gaLista"></div>
+      </div>
+      <!-- Coluna direita: form criar/editar -->
+      <div style="background:#f8fafc;border:1.5px solid var(--line);border-radius:10px;padding:14px">
+        <h4 id="gaFormTitulo" style="margin:0 0 10px 0;font-size:.95rem;color:var(--blue);font-weight:800">Novo grupo</h4>
+        <input type="hidden" id="gaIdEdit">
+        <label style="font-size:.76rem;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.5px">Nome do grupo</label>
+        <input id="gaNome" type="text" placeholder="Ex: Hunter EAD, Semi SP, Noturno…" maxlength="60"
+               style="width:100%;padding:9px 12px;border:1.5px solid var(--line);border-radius:8px;font-size:.88rem;margin:4px 0 12px;outline:none">
+        <label style="font-size:.76rem;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.5px">Consultores do grupo</label>
+        <div style="position:relative;margin:4px 0 6px">
+          <i class="bi bi-search" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#94a3b8;font-size:.8rem;pointer-events:none"></i>
+          <input id="gaMembrosBusca" type="text" placeholder="Filtrar consultor…"
+                 oninput="gaRenderMembros(this.value)"
+                 style="width:100%;padding:7px 10px 7px 30px;border:1.5px solid var(--line);border-radius:8px;font-size:.82rem;background:#fff;outline:none">
+        </div>
+        <div id="gaMembrosLista" style="max-height:260px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;background:#fff;padding:4px"></div>
+        <div style="display:flex;gap:8px;margin-top:12px;justify-content:flex-end">
+          <button type="button" id="gaBtnCancelar" onclick="gaCancelarEdicao()" style="display:none;background:#fff;border:1.5px solid #cbd5e1;color:#475569;padding:8px 14px;border-radius:8px;font-weight:700;cursor:pointer;font-size:.84rem"><i class="bi bi-arrow-counterclockwise"></i> Cancelar edição</button>
+          <button type="button" id="gaBtnSalvar" onclick="gaSalvar()" style="background:linear-gradient(135deg,var(--meta),var(--blue-700));border:none;color:#fff;padding:8px 18px;border-radius:8px;font-weight:800;cursor:pointer;font-size:.86rem">Criar grupo</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
 
 </body>
 </html>

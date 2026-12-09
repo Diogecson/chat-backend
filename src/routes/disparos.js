@@ -49,8 +49,28 @@ export async function handleDisparoCriar(req, reply) {
     const template_body_text = String(b.template_body_text || '').substring(0, 4000);
     const quando_agendar = b.quando_agendar || null;
     const atendente = String(b.usuario || b.atendente || 'sistema').trim();
-    const dono = String(b.dono || '').trim().toLowerCase();
+    const donoRaw = String(b.dono || '').trim().toLowerCase();
     const pular_existentes = !!b.pular_existentes;
+
+    // Grupo de atendimento (prefixo "grupo:ID") — resolve os membros ativos
+    // e distribui os contatos round-robin em chat_conversa_dono ao criar o disparo.
+    // O campo chat_disparos.dono guarda o id do grupo pra auditoria.
+    let grupoMembros = null; // null = não é grupo
+    let dono = donoRaw;
+    if (donoRaw.startsWith('grupo:')) {
+      const grupoId = Number(donoRaw.slice(6));
+      if (grupoId && typeof req.server.getGrupoMembrosAtivos === 'function') {
+        try {
+          grupoMembros = await req.server.getGrupoMembrosAtivos(grupoId);
+        } catch (err) {
+          console.warn('[disparos] erro resolvendo grupo ' + grupoId + ':', err.message);
+        }
+      }
+      if (!grupoMembros || !grupoMembros.length) {
+        return reply.code(400).send({ ok: false, erro: 'Grupo sem membros ativos' });
+      }
+      // dono na campanha fica como "grupo:ID" mesmo pra rastreabilidade
+    }
 
     if (!conta_id) return reply.code(400).send({ ok: false, erro: 'conta_id obrigatório' });
     if (!template_name) return reply.code(400).send({ ok: false, erro: 'template_name obrigatório' });
@@ -135,6 +155,31 @@ export async function handleDisparoCriar(req, reply) {
           [codigo, tels, nomes, extras]
         );
         for (const r of insRes.rows) msgIds.push(r.id);
+      }
+
+      // Pré-atribui conversas por round-robin quando dono é um grupo.
+      // Cada telefone cai num consultor diferente do grupo; se já existe dono,
+      // sobrescreve (mesmo comportamento do dono individual).
+      if (grupoMembros && grupoMembros.length && destFinal.length) {
+        let i = 0;
+        for (const d of destFinal) {
+          const consultor = grupoMembros[i % grupoMembros.length];
+          i++;
+          const upd = await client.query(
+            `UPDATE chat_conversa_dono
+                SET atendente=$3, atribuido_em=NOW(), atribuido_por=$4,
+                    finalizada=false, finalizada_em=NULL, motivo_fechamento=''
+              WHERE conta_id=$1 AND telefone=$2`,
+            [conta_id, d.telefone, consultor, 'disparo:' + codigo]
+          );
+          if ((upd.rowCount || 0) === 0) {
+            await client.query(
+              `INSERT INTO chat_conversa_dono (conta_id, telefone, atendente, atribuido_em, atribuido_por, finalizada, motivo_fechamento)
+               VALUES ($1,$2,$3,NOW(),$4,false,'')`,
+              [conta_id, d.telefone, consultor, 'disparo:' + codigo]
+            );
+          }
+        }
       }
 
       await client.query('COMMIT');

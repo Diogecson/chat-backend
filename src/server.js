@@ -34,6 +34,7 @@ import polosMatriculasSyncRoutes from './routes/polos-matriculas-sync.js';
 import analisesRoutes from './routes/analises.js';
 import blExportarRoutes from './routes/bl-exportar.js';
 import consultaAlunoRoutes from './routes/consulta-aluno.js';
+import gruposAtendimentoRoutes from './routes/grupos-atendimento.js';
 import { processarJobDisparos } from './workers/disparos.worker.js';
 import { startTriagemEngine } from './crons/triagem-engine.js';
 import { startRedistribuicaoFila } from './crons/redistribuicao-fila.js';
@@ -102,6 +103,7 @@ await fastify.register(polosMatriculasSyncRoutes);
 await fastify.register(analisesRoutes);
 await fastify.register(blExportarRoutes);
 await fastify.register(consultaAlunoRoutes);
+await fastify.register(gruposAtendimentoRoutes);
 await fastify.register(acessosRoutes);
 
 // Hook de log de acesso: roda em toda request, grava agregado por (ip+rota+minuto)
