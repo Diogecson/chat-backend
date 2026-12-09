@@ -52,16 +52,35 @@ export async function handleDisparoCriar(req, reply) {
     const donoRaw = String(b.dono || '').trim().toLowerCase();
     const pular_existentes = !!b.pular_existentes;
 
-    // Grupo de atendimento (prefixo "grupo:ID") — resolve os membros ativos
+    // Grupo de atendimento (prefixo "grupo:ID") — resolve os membros
     // e distribui os contatos round-robin em chat_conversa_dono ao criar o disparo.
-    // O campo chat_disparos.dono guarda o id do grupo pra auditoria.
+    // Query direto aqui (não via decorator: cada fastify.register cria contexto
+    // encapsulado, e handlers em outros plugins — ex: aliases — não enxergam
+    // decoradores declarados em grupos-atendimento.js).
     let grupoMembros = null; // null = não é grupo
     let dono = donoRaw;
     if (donoRaw.startsWith('grupo:')) {
       const grupoId = Number(donoRaw.slice(6));
-      if (grupoId && typeof req.server.getGrupoMembrosAtivos === 'function') {
+      if (grupoId) {
         try {
-          grupoMembros = await req.server.getGrupoMembrosAtivos(grupoId);
+          const g = await query(
+            `SELECT membros FROM chat_grupos_atendimento WHERE id = $1`,
+            [grupoId]
+          );
+          if (g.rowCount) {
+            const todos = (g.rows[0].membros || []).map(m => String(m).toLowerCase()).filter(Boolean);
+            if (todos.length) {
+              // Tira apenas quem está explicitamente ativo=false; fallback mantém todos.
+              const inat = await query(
+                `SELECT LOWER(usuario) AS usuario FROM chat_atendentes
+                  WHERE ativo = false AND LOWER(usuario) = ANY($1::text[])`,
+                [todos]
+              );
+              const inativos = new Set(inat.rows.map(x => x.usuario));
+              const filtrado = todos.filter(m => !inativos.has(m));
+              grupoMembros = filtrado.length ? filtrado : todos;
+            }
+          }
         } catch (err) {
           console.warn('[disparos] erro resolvendo grupo ' + grupoId + ':', err.message);
         }
