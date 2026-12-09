@@ -67,7 +67,7 @@ export async function handleDisparoCriar(req, reply) {
         }
       }
       if (!grupoMembros || !grupoMembros.length) {
-        return reply.code(400).send({ ok: false, erro: 'Grupo sem membros ativos' });
+        return reply.code(400).send({ ok: false, erro: 'Grupo não encontrado ou vazio' });
       }
       // dono na campanha fica como "grupo:ID" mesmo pra rastreabilidade
     }

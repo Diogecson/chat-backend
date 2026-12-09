@@ -86,7 +86,12 @@ export default async function routes(fastify) {
     return { ok: true };
   });
 
-  // Util usada por disparos.js: busca membros ativos de 1 grupo
+  // Util usada por disparos.js: busca os membros de 1 grupo pra round-robin.
+  // Devolve todos os membros salvos. Não bloqueia por "ativo" / "online":
+  // "ativo" em chat_atendentes = pode logar (não é presença), e bloquear por
+  // isso trava o disparo quando todos estão offline. Se existir pelo menos 1
+  // marcado como inativo (false) explicitamente, ele é tirado — mas se isso
+  // zerasse o grupo, voltamos pros membros originais.
   fastify.decorate('getGrupoMembrosAtivos', async (grupoId) => {
     await ensureTable();
     const r = await query(
@@ -96,16 +101,22 @@ export default async function routes(fastify) {
       [grupoId]
     );
     if (!r.rowCount) return [];
-    const membros = r.rows[0].membros || [];
+    const membros = (r.rows[0].membros || []).map(m => String(m).toLowerCase());
     if (!membros.length) return [];
-    // Filtra só os que estão ativos em chat_atendentes
-    const ativ = await query(
-      `SELECT LOWER(usuario) AS usuario
-         FROM chat_atendentes
-        WHERE ativo = true AND LOWER(usuario) = ANY($1::text[])`,
-      [membros]
-    );
-    const ativos = new Set(ativ.rows.map(x => x.usuario));
-    return membros.filter(m => ativos.has(m));
+    // Tira só quem está EXPLICITAMENTE ativo=false em chat_atendentes.
+    // Usuário que não existe na tabela OU tem ativo IS NULL continua valendo.
+    try {
+      const inat = await query(
+        `SELECT LOWER(usuario) AS usuario
+           FROM chat_atendentes
+          WHERE ativo = false AND LOWER(usuario) = ANY($1::text[])`,
+        [membros]
+      );
+      const inativos = new Set(inat.rows.map(x => x.usuario));
+      const filtrado = membros.filter(m => !inativos.has(m));
+      return filtrado.length ? filtrado : membros; // fallback: mantém todos
+    } catch (_) {
+      return membros;
+    }
   });
 }
