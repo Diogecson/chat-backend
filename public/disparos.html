@@ -1094,7 +1094,8 @@ async function carregarGrupos(){
   try{
     const r = await api(URL_GRUPOS_LIST);
     _GRUPOS = (r.grupos||[]).map(g => ({
-      id: g.id, nome: g.nome,
+      id: Number(g.id), // BIGSERIAL vem como string do pg; normaliza pra number
+      nome: g.nome,
       membros: Array.isArray(g.membros) ? g.membros : [],
     }));
   }catch(_){ _GRUPOS = []; }
@@ -1125,7 +1126,7 @@ function gaCancelarEdicao(){
   gaResetForm();
 }
 function gaEditar(id){
-  const g = _GRUPOS.find(x => x.id === id); if(!g) return;
+  const g = _GRUPOS.find(x => String(x.id) === String(id)); if(!g) return;
   _gaEditando = g;
   document.getElementById('gaFormTitulo').textContent = 'Editar: ' + g.nome;
   document.getElementById('gaNome').value = g.nome;
@@ -1136,13 +1137,13 @@ function gaEditar(id){
   document.getElementById('gaBtnCancelar').style.display = 'inline-flex';
 }
 async function gaDeletar(id){
-  const g = _GRUPOS.find(x => x.id === id); if(!g) return;
+  const g = _GRUPOS.find(x => String(x.id) === String(id)); if(!g) return;
   if(!confirm('Excluir o grupo "' + g.nome + '"? Isso NÃO afeta campanhas já disparadas.')) return;
   try{
     const r = await api(URL_GRUPO_DELETE, {method:'POST', bodyObj:{id}});
     if(!r.ok){ toast('Erro: '+(r.erro||''),'err'); return; }
     toast('Grupo excluído.','ok');
-    if(_gaEditando && _gaEditando.id === id) gaResetForm();
+    if(_gaEditando && String(_gaEditando.id) === String(id)) gaResetForm();
     await carregarGrupos();
     gaRenderLista();
   }catch(e){ toast('Erro: '+e.message,'err'); }
