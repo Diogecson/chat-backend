@@ -231,7 +231,10 @@ try {
     startFollowupSemResposta(fastify);
     startAutoFinalizarLinkSocial(fastify);
     startAutoFilaHorario(fastify);
-    startVapoTimeout(fastify);
+    // VAPO desativado a pedido do usuário (2026-12-10) — não realoca mais
+    // leads sem primeira resposta. O painel /webhook/chat-vapo-listar continua
+    // mostrando o histórico antigo. Pra reativar, descomente abaixo.
+    // startVapoTimeout(fastify);
     startIaAutoPolling(fastify);
     startAgendadosDisparar(fastify);
   }
