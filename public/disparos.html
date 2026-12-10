@@ -1089,6 +1089,13 @@ const URL_GRUPO_SAVE    = URL_BASE + '/webhook/chat-grupo-save';
 const URL_GRUPO_DELETE  = URL_BASE + '/webhook/chat-grupo-delete';
 let _GRUPOS = [];        // [{id, nome, membros:[usuario,...]}]
 let _gaEditando = null;  // objeto do grupo em edição no form (ou null = criar novo)
+// Fonte da verdade de quem está marcado no form (sobrevive a re-render por filtro).
+// Ler o DOM diretamente perde seleções quando um filtro de busca esconde linhas.
+let _gaMarcados = new Set();
+function gaToggleMembro(u, checked){
+  if(checked) _gaMarcados.add(String(u).toLowerCase());
+  else _gaMarcados.delete(String(u).toLowerCase());
+}
 
 async function carregarGrupos(){
   try{
@@ -1117,6 +1124,7 @@ function gaResetForm(){
   document.getElementById('gaNome').value = '';
   document.getElementById('gaIdEdit').value = '';
   document.getElementById('gaMembrosBusca').value = '';
+  _gaMarcados = new Set();
   gaRenderMembros('');
   document.getElementById('gaBtnSalvar').textContent = 'Criar grupo';
   document.getElementById('gaBtnCancelar').style.display = 'none';
@@ -1128,6 +1136,7 @@ function gaCancelarEdicao(){
 function gaEditar(id){
   const g = _GRUPOS.find(x => String(x.id) === String(id)); if(!g) return;
   _gaEditando = g;
+  _gaMarcados = new Set((g.membros||[]).map(x => String(x).toLowerCase()));
   document.getElementById('gaFormTitulo').textContent = 'Editar: ' + g.nome;
   document.getElementById('gaNome').value = g.nome;
   document.getElementById('gaIdEdit').value = g.id;
@@ -1176,12 +1185,15 @@ function gaRenderMembros(filtro){
   const atd = (_ATENDENTES_RAW||[]).slice()
     .filter(a => a.ativo !== false)
     .sort((a,b) => String(a.nome||a.usuario||'').localeCompare(String(b.nome||b.usuario||'')));
-  const marcados = new Set((_gaEditando?.membros || []).map(x => String(x).toLowerCase()));
-  // Mantém marcados locais depois de edição do form
-  const marcadosAgora = new Set(
-    Array.from(document.querySelectorAll('#gaMembrosLista input.ga-chk:checked')).map(i => i.value)
-  );
-  const usar = (marcadosAgora.size || !_gaEditando) ? marcadosAgora : marcados;
+  // Se estiver editando e algum membro salvo NÃO aparece em _ATENDENTES_RAW
+  // (ativo=false, ou removido), adiciona como "linha fantasma" pra o usuário ver
+  // e poder desmarcar explicitamente — senão a seleção parece sumir mas continua salva.
+  const usernamesVisiveis = new Set(atd.map(a => String(a.usuario||'').toLowerCase()));
+  for(const m of _gaMarcados){
+    if(!usernamesVisiveis.has(m)){
+      atd.push({ usuario: m, nome: m + ' (inativo)', ativo: false });
+    }
+  }
   const filtered = atd.filter(a => {
     if(!q) return true;
     const nome = String(a.nome||a.usuario||'').toLowerCase();
@@ -1194,18 +1206,29 @@ function gaRenderMembros(filtro){
   }
   el.innerHTML = filtered.map(a => {
     const u = String(a.usuario||'').toLowerCase();
-    const checked = usar.has(u) ? ' checked' : '';
-    return '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer;font-size:.82rem" onmouseover="this.style.background=\'#f1f5f9\'" onmouseout="this.style.background=\'\'">'
-      + '<input type="checkbox" class="ga-chk" value="'+escapeHtml(u)+'"'+checked+'>'
+    const checked = _gaMarcados.has(u) ? ' checked' : '';
+    const fantasma = a.ativo === false && String(a.nome||'').endsWith('(inativo)');
+    const cor = fantasma ? ';color:#94a3b8' : '';
+    return '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer;font-size:.82rem'+cor+'" onmouseover="this.style.background=\'#f1f5f9\'" onmouseout="this.style.background=\'\'">'
+      + '<input type="checkbox" class="ga-chk" value="'+escapeHtml(u)+'"'+checked+' onchange="gaToggleMembro(this.value, this.checked)">'
       + '<span>'+escapeHtml(a.nome||a.usuario)+' <small style="color:#94a3b8">@'+escapeHtml(a.usuario)+'</small></span>'
       + '</label>';
   }).join('');
+  // Contador discreto no topo da lista pra o usuário ver que os marcados não sumiram
+  // mesmo quando o filtro esconde linhas.
+  const cnt = _gaMarcados.size;
+  if(cnt){
+    el.insertAdjacentHTML('afterbegin',
+      '<div style="padding:4px 8px;font-size:.72rem;color:#64748b;background:#f1f5f9;border-radius:4px;margin:2px"><b>'+cnt+'</b> marcado'+(cnt===1?'':'s')+' no total'+(q?' — mostrando apenas os do filtro':'')+'</div>'
+    );
+  }
 }
 
 async function gaSalvar(){
   const nome = document.getElementById('gaNome').value.trim();
   const id = document.getElementById('gaIdEdit').value ? Number(document.getElementById('gaIdEdit').value) : null;
-  const membros = Array.from(document.querySelectorAll('#gaMembrosLista input.ga-chk:checked')).map(i => i.value);
+  // Usa o Set persistente, NÃO o DOM (filtro de busca esconde linhas e perderia seleções).
+  const membros = Array.from(_gaMarcados);
   if(!nome){ toast('Dê um nome ao grupo','err'); return; }
   if(!membros.length){ toast('Marque pelo menos 1 consultor','err'); return; }
   const btn = document.getElementById('gaBtnSalvar');
