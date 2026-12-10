@@ -177,24 +177,34 @@ export async function handleDisparoCriar(req, reply) {
       }
 
       // Pré-atribui conversas por round-robin quando dono é um grupo.
-      // Cada telefone cai num consultor diferente do grupo; se já existe dono,
-      // sobrescreve (mesmo comportamento do dono individual).
+      // REGRA: só atribui se a conversa NÃO tem dono ativo. Se ja esta em
+      // atendimento com outro consultor (atendente<>'' e finalizada=false),
+      // MANTÉM o dono atual — nao rouba conversa viva do colega por causa de
+      // um disparo em massa.
       if (grupoMembros && grupoMembros.length && destFinal.length) {
         let i = 0;
         for (const d of destFinal) {
           const consultor = grupoMembros[i % grupoMembros.length];
           i++;
+          // UPDATE condicional: só mexe se a linha estiver "livre"
+          // (sem atendente OU finalizada=true).
           const upd = await client.query(
             `UPDATE chat_conversa_dono
                 SET atendente=$3, atribuido_em=NOW(), atribuido_por=$4,
                     finalizada=false, finalizada_em=NULL, motivo_fechamento=''
-              WHERE conta_id=$1 AND telefone=$2`,
+              WHERE conta_id=$1 AND telefone=$2
+                AND (COALESCE(atendente,'') = '' OR finalizada = true)`,
             [conta_id, d.telefone, consultor, 'disparo:' + codigo]
           );
           if ((upd.rowCount || 0) === 0) {
+            // Pode ser: (a) nao existe linha ainda, ou (b) ja tem dono vivo.
+            // INSERT condicional via NOT EXISTS (nao depende de UNIQUE no schema).
             await client.query(
               `INSERT INTO chat_conversa_dono (conta_id, telefone, atendente, atribuido_em, atribuido_por, finalizada, motivo_fechamento)
-               VALUES ($1,$2,$3,NOW(),$4,false,'')`,
+               SELECT $1,$2,$3,NOW(),$4,false,''
+               WHERE NOT EXISTS (
+                 SELECT 1 FROM chat_conversa_dono WHERE conta_id=$1 AND telefone=$2
+               )`,
               [conta_id, d.telefone, consultor, 'disparo:' + codigo]
             );
           }
