@@ -1148,6 +1148,11 @@ body,html{height:100%;margin:0;overflow:hidden;background:var(--bg);
         <span class="lbl">Livres</span>
         <span class="fbadge" id="fbSemDono">0</span>
       </button>
+      <button class="sb-filtro" data-visao="pesca" onclick="setVisao('pesca')" id="btnVisaoPesca" style="display:none" title="Leads de disparo pra grupo — primeiro que pescar atende" aria-label="Pesca de leads">
+        <i class="bi bi-reception-4" style="color:#2563eb"></i>
+        <span class="lbl">Pesca</span>
+        <span class="fbadge" id="fbPesca" style="background:#dbeafe;color:#1d4ed8">0</span>
+      </button>
       <button class="sb-filtro" data-visao="todas" onclick="setVisao('todas')" data-admin aria-label="Todas as conversas (admin)">
         <i class="bi bi-globe2"></i>
         <span class="lbl">Todas</span>
@@ -2177,6 +2182,9 @@ body,html{height:100%;margin:0;overflow:hidden;background:var(--bg);
 const BASE = "/webhook";
 const URL_CONTAS      = BASE + "/chat-contas-list";
 const URL_CONVERSAS   = BASE + "/chat-conversas";
+const URL_PESCA_LIST  = BASE + "/chat-pesca-list";
+const URL_PESCA_CONT  = BASE + "/chat-pesca-contador";
+const URL_PESCAR      = BASE + "/chat-pescar";
 const URL_CONVERSAS_DELTA = BASE + "/chat-conversas-delta";
 const URL_MENSAGENS   = BASE + "/chat-mensagens";
 const PAGE_SIZE_CONV  = 50;
@@ -3298,6 +3306,8 @@ function _buildConversasQuery(extraOffset){
 
 async function carregarConversas(reset){
   if(reset === undefined) reset = true;
+  // Aba Pesca usa endpoint próprio (filtra por pesca_grupo_id + membros do grupo)
+  if(VISAO === 'pesca'){ return carregarConversasPesca(reset); }
   // Reset zera paginação e limpa array antes do fetch (mantém cache pra pintar rápido)
   if(reset){
     // Cache local só pra pintar instantâneo enquanto a primeira página não chega
@@ -3356,6 +3366,74 @@ async function carregarConversas(reset){
 async function carregarMaisConversas(){
   if(PAG_CONV.carregando || !PAG_CONV.has_more) return;
   await carregarConversas(false);
+}
+
+// === PESCA ===
+// Leads de disparo pra grupo que responderam. Primeiro consultor do grupo
+// que abrir a conversa vira dono (/webhook/chat-pescar).
+async function carregarConversasPesca(reset){
+  if(reset === undefined) reset = true;
+  if(reset){
+    conversas = [];
+    PAG_CONV.offset = 0;
+    PAG_CONV.has_more = true;
+    PAG_CONV.total_filtrado = 0;
+    renderConversas();
+  }
+  if(PAG_CONV.carregando) return;
+  if(!reset && !PAG_CONV.has_more) return;
+  PAG_CONV.carregando = true;
+  try{
+    const qs = [
+      'usuario=' + encodeURIComponent((USUARIO||'').toLowerCase()),
+      'limit=' + PAGE_SIZE_CONV,
+      'offset=' + PAG_CONV.offset,
+    ];
+    if(contaAtiva) qs.push('conta_id=' + encodeURIComponent(contaAtiva.id));
+    const r = await api(URL_PESCA_LIST + '?' + qs.join('&'));
+    const novas = (r && r.conversas) || [];
+    // Marca com flag _pesca pra abrirConversa saber que precisa chamar /chat-pescar
+    for(const c of novas){ c._pesca = true; c._pesca_grupo_id = c.pesca_grupo_id; }
+    if(reset){
+      conversas = novas.slice();
+    } else {
+      const jaTem = new Set(conversas.map(x => x.id));
+      for(const c of novas){ if(!jaTem.has(c.id)) conversas.push(c); }
+    }
+    conversas.sort((a,b) => new Date(b.ultima_hora||0) - new Date(a.ultima_hora||0));
+    PAG_CONV.offset += novas.length;
+    PAG_CONV.total_filtrado = parseInt(r.total || 0);
+    PAG_CONV.has_more = novas.length >= PAGE_SIZE_CONV;
+    renderConversas();
+  }catch(e){
+    if(!conversas || !conversas.length) toast('Erro pesca: ' + e.message, 'err');
+  }finally{
+    PAG_CONV.carregando = false;
+  }
+}
+
+async function pescaAtualizarContador(){
+  try{
+    const qs = ['usuario=' + encodeURIComponent((USUARIO||'').toLowerCase())];
+    if(contaAtiva) qs.push('conta_id=' + encodeURIComponent(contaAtiva.id));
+    const r = await api(URL_PESCA_CONT + '?' + qs.join('&'));
+    const n = (r && r.total) || 0;
+    const el = document.getElementById('fbPesca'); if(el) el.textContent = n;
+    const btn = document.getElementById('btnVisaoPesca');
+    if(btn) btn.style.display = (n > 0) ? '' : 'none';
+    return n;
+  }catch(_){ return 0; }
+}
+
+async function pescarEsteTelefone(conta_id, telefone){
+  try{
+    const r = await api(URL_PESCAR, {method:'POST', bodyObj:{conta_id, telefone, usuario: (USUARIO||'').toLowerCase()}});
+    if(!r || !r.ok){
+      toast(r && r.erro ? r.erro : 'Não foi possível pescar', 'err');
+      return false;
+    }
+    return true;
+  }catch(e){ toast('Erro ao pescar: ' + e.message, 'err'); return false; }
 }
 
 // Polling incremental: só puxa o que mudou desde ULTIMO_DELTA_TS e mescla no array local.
@@ -3421,6 +3499,8 @@ async function carregarContadoresReais(){
       renderConversas(qs('#busca').value.toLowerCase().trim());
     }
   }catch(_){ /* silencioso, fallback pra local */ }
+  // Contador da aba Pesca (endpoint separado — filtra pelos grupos do usuário)
+  if(typeof pescaAtualizarContador === 'function') pescaAtualizarContador();
 }
 
 // ============ Cache de atendentes (pra mapear dono -> nome/foto) ============
@@ -5242,6 +5322,20 @@ window.__MSGS_CACHE = window.__MSGS_CACHE || new Map();
 
 async function abrirConversa(id){
   const c=conversas.find(x=>x.id===id);if(!c)return;
+  // Pesca: tenta pescar ANTES de abrir. Se outro já pescou, avisa e remove da lista.
+  if(c._pesca && !c._pesca_assumida){
+    const ok = await pescarEsteTelefone(c.conta_id, c.telefone);
+    if(!ok){
+      // Remove da lista local e re-renderiza — provavelmente foi pescado por outro
+      conversas = conversas.filter(x => x.id !== id);
+      renderConversas();
+      pescaAtualizarContador();
+      return;
+    }
+    c._pesca_assumida = true;
+    c.dono = (USUARIO||'').toLowerCase();
+    pescaAtualizarContador();
+  }
   const trocouConversa = !conversaAtiva || conversaAtiva.id !== id;
   conversaAtiva=c;
   if(trocouConversa){

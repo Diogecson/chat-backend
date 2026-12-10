@@ -2,6 +2,7 @@ import { query, getPool } from '../services/db.js';
 import { getBoss, QUEUES } from '../services/queue.js';
 import { hasDb } from '../config.js';
 import { processarJobDisparos } from '../workers/disparos.worker.js';
+import { ensureSchema as ensurePescaSchema } from './pesca.js';
 
 function generateCodigo() {
   return 'disp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
@@ -52,40 +53,27 @@ export async function handleDisparoCriar(req, reply) {
     const donoRaw = String(b.dono || '').trim().toLowerCase();
     const pular_existentes = !!b.pular_existentes;
 
-    // Grupo de atendimento (prefixo "grupo:ID") — resolve os membros
-    // e distribui os contatos round-robin em chat_conversa_dono ao criar o disparo.
-    // Query direto aqui (não via decorator: cada fastify.register cria contexto
-    // encapsulado, e handlers em outros plugins — ex: aliases — não enxergam
-    // decoradores declarados em grupos-atendimento.js).
-    let grupoMembros = null; // null = não é grupo
+    // Grupo de atendimento (prefixo "grupo:ID"): a conversa fica em "Pesca"
+    // pros membros do grupo quando o lead responder — primeiro que pescar
+    // vira dono. NÃO distribui round-robin aqui.
+    let grupoPescaId = null; // ID do grupo (BIGINT), não os membros
     let dono = donoRaw;
     if (donoRaw.startsWith('grupo:')) {
       const grupoId = Number(donoRaw.slice(6));
       if (grupoId) {
         try {
           const g = await query(
-            `SELECT membros FROM chat_grupos_atendimento WHERE id = $1`,
+            `SELECT id, membros FROM chat_grupos_atendimento WHERE id = $1`,
             [grupoId]
           );
-          if (g.rowCount) {
-            const todos = (g.rows[0].membros || []).map(m => String(m).toLowerCase()).filter(Boolean);
-            if (todos.length) {
-              // Tira apenas quem está explicitamente ativo=false; fallback mantém todos.
-              const inat = await query(
-                `SELECT LOWER(usuario) AS usuario FROM chat_atendentes
-                  WHERE ativo = false AND LOWER(usuario) = ANY($1::text[])`,
-                [todos]
-              );
-              const inativos = new Set(inat.rows.map(x => x.usuario));
-              const filtrado = todos.filter(m => !inativos.has(m));
-              grupoMembros = filtrado.length ? filtrado : todos;
-            }
+          if (g.rowCount && (g.rows[0].membros || []).length) {
+            grupoPescaId = Number(g.rows[0].id);
           }
         } catch (err) {
           console.warn('[disparos] erro resolvendo grupo ' + grupoId + ':', err.message);
         }
       }
-      if (!grupoMembros || !grupoMembros.length) {
+      if (!grupoPescaId) {
         return reply.code(400).send({ ok: false, erro: 'Grupo não encontrado ou vazio' });
       }
       // dono na campanha fica como "grupo:ID" mesmo pra rastreabilidade
@@ -176,36 +164,33 @@ export async function handleDisparoCriar(req, reply) {
         for (const r of insRes.rows) msgIds.push(r.id);
       }
 
-      // Pré-atribui conversas por round-robin quando dono é um grupo.
-      // REGRA: só atribui se a conversa NÃO tem dono ativo. Se ja esta em
-      // atendimento com outro consultor (atendente<>'' e finalizada=false),
-      // MANTÉM o dono atual — nao rouba conversa viva do colega por causa de
-      // um disparo em massa.
-      if (grupoMembros && grupoMembros.length && destFinal.length) {
-        let i = 0;
+      // Marca a conversa como "em pesca" pros membros do grupo quando dono é um grupo.
+      // REGRA: só marca pesca se a conversa está LIVRE (sem atendente ou finalizada).
+      // Se já tem dono vivo, MANTÉM — o disparo não rouba conversa de colega.
+      // A conversa só aparece na aba Pesca quando o lead responder (ver pesca.js).
+      if (grupoPescaId && destFinal.length) {
+        // Garante que a coluna pesca_grupo_id existe (migration on-demand).
+        await ensurePescaSchema();
         for (const d of destFinal) {
-          const consultor = grupoMembros[i % grupoMembros.length];
-          i++;
-          // UPDATE condicional: só mexe se a linha estiver "livre"
-          // (sem atendente OU finalizada=true).
+          // UPDATE condicional: linha livre → marca pesca; mantém dono vivo intacto
           const upd = await client.query(
             `UPDATE chat_conversa_dono
-                SET atendente=$3, atribuido_em=NOW(), atribuido_por=$4,
+                SET pesca_grupo_id=$3, atribuido_em=NOW(), atribuido_por=$4,
                     finalizada=false, finalizada_em=NULL, motivo_fechamento=''
               WHERE conta_id=$1 AND telefone=$2
                 AND (COALESCE(atendente,'') = '' OR finalizada = true)`,
-            [conta_id, d.telefone, consultor, 'disparo:' + codigo]
+            [conta_id, d.telefone, grupoPescaId, 'disparo:' + codigo]
           );
           if ((upd.rowCount || 0) === 0) {
             // Pode ser: (a) nao existe linha ainda, ou (b) ja tem dono vivo.
             // INSERT condicional via NOT EXISTS (nao depende de UNIQUE no schema).
             await client.query(
-              `INSERT INTO chat_conversa_dono (conta_id, telefone, atendente, atribuido_em, atribuido_por, finalizada, motivo_fechamento)
-               SELECT $1,$2,$3,NOW(),$4,false,''
+              `INSERT INTO chat_conversa_dono (conta_id, telefone, atendente, pesca_grupo_id, atribuido_em, atribuido_por, finalizada, motivo_fechamento)
+               SELECT $1,$2,'',$3,NOW(),$4,false,''
                WHERE NOT EXISTS (
                  SELECT 1 FROM chat_conversa_dono WHERE conta_id=$1 AND telefone=$2
                )`,
-              [conta_id, d.telefone, consultor, 'disparo:' + codigo]
+              [conta_id, d.telefone, grupoPescaId, 'disparo:' + codigo]
             );
           }
         }
