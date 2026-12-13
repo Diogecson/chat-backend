@@ -53,10 +53,13 @@ export async function handleDisparoCriar(req, reply) {
     const donoRaw = String(b.dono || '').trim().toLowerCase();
     const pular_existentes = !!b.pular_existentes;
 
-    // Grupo de atendimento (prefixo "grupo:ID"): a conversa fica em "Pesca"
-    // pros membros do grupo quando o lead responder — primeiro que pescar
-    // vira dono. NÃO distribui round-robin aqui.
-    let grupoPescaId = null; // ID do grupo (BIGINT), não os membros
+    // Regras de atribuição no disparo:
+    //  - dono="grupo:ID"      → marca pesca_grupo_id (aba Pesca, 1º do grupo que clicar ganha)
+    //  - dono="consultor_x"   → marca pesca_consultor=consultor_x (cron atribui quando lead responder)
+    //  - dono="" / "sistema"  → não mexe (conversa fica Livre)
+    // Em qualquer caso: NUNCA rouba dono vivo.
+    let grupoPescaId = null; // ID do grupo (BIGINT)
+    let pescaConsultor = null; // username do consultor fixo
     let dono = donoRaw;
     if (donoRaw.startsWith('grupo:')) {
       const grupoId = Number(donoRaw.slice(6));
@@ -77,6 +80,18 @@ export async function handleDisparoCriar(req, reply) {
         return reply.code(400).send({ ok: false, erro: 'Grupo não encontrado ou vazio' });
       }
       // dono na campanha fica como "grupo:ID" mesmo pra rastreabilidade
+    } else if (donoRaw && !['', 'sistema', 'ia_followup', 'triagem_ia'].includes(donoRaw)) {
+      // Consultor específico — valida que existe
+      try {
+        const at = await query(
+          `SELECT LOWER(usuario) AS usuario FROM chat_atendentes WHERE LOWER(usuario) = $1 LIMIT 1`,
+          [donoRaw]
+        );
+        if (at.rowCount) pescaConsultor = at.rows[0].usuario;
+        else pescaConsultor = donoRaw; // fallback: aceita mesmo que não esteja em chat_atendentes
+      } catch (_) {
+        pescaConsultor = donoRaw;
+      }
     }
 
     if (!conta_id) return reply.code(400).send({ ok: false, erro: 'conta_id obrigatório' });
@@ -164,33 +179,33 @@ export async function handleDisparoCriar(req, reply) {
         for (const r of insRes.rows) msgIds.push(r.id);
       }
 
-      // Marca a conversa como "em pesca" pros membros do grupo quando dono é um grupo.
-      // REGRA: só marca pesca se a conversa está LIVRE (sem atendente ou finalizada).
-      // Se já tem dono vivo, MANTÉM — o disparo não rouba conversa de colega.
-      // A conversa só aparece na aba Pesca quando o lead responder (ver pesca.js).
-      if (grupoPescaId && destFinal.length) {
-        // Garante que a coluna pesca_grupo_id existe (migration on-demand).
-        await ensurePescaSchema();
+      // Marca a conversa como "em pesca" (grupo ou consultor fixo) se a conversa
+      // está LIVRE. Se tem dono vivo, MANTÉM — disparo não rouba conversa viva.
+      // - grupo  → vira dono quando alguém do grupo clicar na aba Pesca
+      // - consultor → vira dono automaticamente quando o lead responder (cron pesca-atribuir)
+      if ((grupoPescaId || pescaConsultor) && destFinal.length) {
+        await ensurePescaSchema(); // migration on-demand das colunas pesca_*
         for (const d of destFinal) {
           // UPDATE condicional: linha livre → marca pesca; mantém dono vivo intacto
           const upd = await client.query(
             `UPDATE chat_conversa_dono
-                SET pesca_grupo_id=$3, atribuido_em=NOW(), atribuido_por=$4,
+                SET pesca_grupo_id=$3, pesca_consultor=$4,
+                    atribuido_em=NOW(), atribuido_por=$5,
                     finalizada=false, finalizada_em=NULL, motivo_fechamento=''
               WHERE conta_id=$1 AND telefone=$2
                 AND (COALESCE(atendente,'') = '' OR finalizada = true)`,
-            [conta_id, d.telefone, grupoPescaId, 'disparo:' + codigo]
+            [conta_id, d.telefone, grupoPescaId, pescaConsultor, 'disparo:' + codigo]
           );
           if ((upd.rowCount || 0) === 0) {
-            // Pode ser: (a) nao existe linha ainda, ou (b) ja tem dono vivo.
-            // INSERT condicional via NOT EXISTS (nao depende de UNIQUE no schema).
+            // Não existe linha ainda, ou já tem dono vivo.
+            // INSERT condicional via NOT EXISTS.
             await client.query(
-              `INSERT INTO chat_conversa_dono (conta_id, telefone, atendente, pesca_grupo_id, atribuido_em, atribuido_por, finalizada, motivo_fechamento)
-               SELECT $1,$2,'',$3,NOW(),$4,false,''
+              `INSERT INTO chat_conversa_dono (conta_id, telefone, atendente, pesca_grupo_id, pesca_consultor, atribuido_em, atribuido_por, finalizada, motivo_fechamento)
+               SELECT $1,$2,'',$3,$4,NOW(),$5,false,''
                WHERE NOT EXISTS (
                  SELECT 1 FROM chat_conversa_dono WHERE conta_id=$1 AND telefone=$2
                )`,
-              [conta_id, d.telefone, grupoPescaId, 'disparo:' + codigo]
+              [conta_id, d.telefone, grupoPescaId, pescaConsultor, 'disparo:' + codigo]
             );
           }
         }

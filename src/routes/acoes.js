@@ -177,7 +177,8 @@ export default async function acoesRoutes(fastify) {
     const donoAnterior = (prev.rows[0]?.atendente || '').toLowerCase();
     const upd = await query(
       `UPDATE chat_conversa_dono
-       SET atendente=$3, atribuido_em=NOW(), atribuido_por=$4
+       SET atendente=$3, atribuido_em=NOW(), atribuido_por=$4,
+           pesca_grupo_id=NULL, pesca_consultor=NULL
        WHERE conta_id=$1 AND telefone=$2`,
       [conta_id, telefone, novo_atendente, 'transfer:' + usuario]
     );

@@ -19,6 +19,9 @@ async function ensureSchema() {
   try {
     await query(`ALTER TABLE chat_conversa_dono ADD COLUMN IF NOT EXISTS pesca_grupo_id BIGINT`);
     await query(`CREATE INDEX IF NOT EXISTS chat_conv_dono_pesca_idx ON chat_conversa_dono (pesca_grupo_id) WHERE pesca_grupo_id IS NOT NULL`);
+    // pesca_consultor: disparo pra 1 pessoa — vira dono automaticamente quando o lead responder.
+    await query(`ALTER TABLE chat_conversa_dono ADD COLUMN IF NOT EXISTS pesca_consultor TEXT`);
+    await query(`CREATE INDEX IF NOT EXISTS chat_conv_dono_pesca_con_idx ON chat_conversa_dono (LOWER(pesca_consultor)) WHERE pesca_consultor IS NOT NULL AND pesca_consultor <> ''`);
     _ensured = true;
   } catch (err) {
     console.error('[pesca] ensureSchema', err.message);
