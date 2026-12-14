@@ -3498,8 +3498,9 @@ async function carregarConversasGrupo(reset){
     const r = await api(URL_GRUPO_CONV + '?' + qs.join('&'));
     const novas = (r && r.conversas) || [];
     for(const c of novas){
-      // Se ainda está em pesca pro usuário, deixa clicável como pesca.
-      if(c.estado === 'em_pesca' && c.pesca_grupo_id) c._pesca = true;
+      // Filtro de grupo = VISÃO/análise. Abrir a conversa NÃO pesca automaticamente
+      // (pra admin ver histórico sem precisar ser membro do grupo). Quem quer
+      // pescar usa a aba "Pesca" normal.
       c._grupo_origem = c.pesca_grupo_origem;
       c._estado_grupo = c.estado; // 'pescada' | 'em_pesca' | 'livre'
     }
