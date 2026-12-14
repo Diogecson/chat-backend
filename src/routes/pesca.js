@@ -26,6 +26,43 @@ async function ensureSchema() {
     // pra permitir "filtrar o que caiu no grupo X" (histórico).
     await query(`ALTER TABLE chat_conversa_dono ADD COLUMN IF NOT EXISTS pesca_grupo_origem BIGINT`);
     await query(`CREATE INDEX IF NOT EXISTS chat_conv_dono_pesca_origem_idx ON chat_conversa_dono (pesca_grupo_origem) WHERE pesca_grupo_origem IS NOT NULL`);
+
+    // Backfill 1: linhas ainda em pesca → copia pesca_grupo_id → pesca_grupo_origem.
+    try {
+      const b1 = await query(`
+        UPDATE chat_conversa_dono
+           SET pesca_grupo_origem = pesca_grupo_id
+         WHERE pesca_grupo_origem IS NULL
+           AND pesca_grupo_id IS NOT NULL
+      `);
+      if (b1.rowCount) console.log('[pesca] backfill em-pesca:', b1.rowCount);
+    } catch (e) { console.warn('[pesca] backfill-1', e.message); }
+
+    // Backfill 2: cruzar chat_disparos (dono='grupo:X') + chat_disparos_msgs pra
+    // recuperar grupo original de conversas JÁ pescadas (pesca_grupo_id=NULL).
+    // Pega o disparo mais recente por telefone×conta (DISTINCT ON).
+    try {
+      const b2 = await query(`
+        WITH candidatos AS (
+          SELECT DISTINCT ON (c.conta_id, m.telefone)
+                 c.conta_id, m.telefone,
+                 CAST(SUBSTRING(c.dono FROM 7) AS BIGINT) AS grupo_id
+            FROM chat_disparos c
+            JOIN chat_disparos_msgs m ON m.campanha_id = c.codigo
+           WHERE c.dono LIKE 'grupo:%'
+             AND SUBSTRING(c.dono FROM 7) ~ '^[0-9]+$'
+           ORDER BY c.conta_id, m.telefone, c.criado_em DESC
+        )
+        UPDATE chat_conversa_dono cd
+           SET pesca_grupo_origem = ca.grupo_id
+          FROM candidatos ca
+         WHERE cd.conta_id = ca.conta_id
+           AND cd.telefone = ca.telefone
+           AND cd.pesca_grupo_origem IS NULL
+      `);
+      if (b2.rowCount) console.log('[pesca] backfill pescadas:', b2.rowCount);
+    } catch (e) { console.warn('[pesca] backfill-2', e.message); }
+
     _ensured = true;
   } catch (err) {
     console.error('[pesca] ensureSchema', err.message);
