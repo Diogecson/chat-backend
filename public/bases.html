@@ -3,10 +3,27 @@
 <head>
 <script>
 (function(){
-  // Qualquer usuário logado pode usar; disparo real respeita conta_id dele.
   if(!localStorage.getItem('chat_usuario')){
     location.href='login.html?next=bases.html';
+    return;
   }
+  // Gate por permissão "bases" (admin/super passam direto; outros checam features do backend)
+  var papel = String(localStorage.getItem('chat_papel')||'').toUpperCase();
+  if (['SUPER','ADM','ADMIN'].indexOf(papel) >= 0) return;
+  try { document.documentElement.style.visibility='hidden'; } catch(_){}
+  fetch('/webhook/chat-permissoes-list?usuario=' + encodeURIComponent(String(localStorage.getItem('chat_usuario')||'').toLowerCase()))
+    .then(r => r.json())
+    .then(d => {
+      var perms = (d && d.permissoes) || {};
+      // default ON — só bloqueia se admin marcou explicitamente como false
+      if (perms.bases === false){
+        alert('Voce nao tem permissao pra acessar a pagina de Bases de Leads. Fale com o admin.');
+        location.href = 'chat.html';
+        return;
+      }
+      document.documentElement.style.visibility = '';
+    })
+    .catch(() => { document.documentElement.style.visibility = ''; });
 })();
 </script>
 <meta charset="UTF-8">
