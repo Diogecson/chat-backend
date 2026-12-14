@@ -368,9 +368,22 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
         <i class="bi bi-info-circle"></i>
         <div>Cole uma lista no formato <code>telefone,nome</code> (um por linha). Também aceita <code>nome;telefone</code>, só telefone ou TAB. Duplicados dentro da base são sempre ignorados.</div>
       </div>
+
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;background:#f5f8fd;border:1px solid #dae4f2;border-radius:8px">
+        <input type="file" id="upArquivo" accept=".csv,.txt" style="display:none" onchange="importarCsvArquivo(this)">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('upArquivo').click()" style="background:#fff;border:1px solid #dae4f2">
+          <i class="bi bi-file-earmark-arrow-up"></i> Importar CSV/TXT
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="baixarModeloCsv()" style="background:#fff;border:1px solid #dae4f2">
+          <i class="bi bi-download"></i> Baixar modelo CSV
+        </button>
+        <span id="upArquivoInfo" style="font-size:.78rem;color:var(--muted);margin-left:4px"></span>
+      </div>
+
       <div class="field">
-        <label class="label">Leads (um por linha)</label>
-        <textarea class="textarea" id="upTexto" style="min-height:240px" placeholder="5511999999999,João Silva
+        <label class="label">Leads (um por linha) — ou cole aqui</label>
+        <textarea class="textarea" id="upTexto" style="min-height:220px" placeholder="telefone,nome
+5511999999999,João Silva
 5511988887777,Maria
 5511977776666"></textarea>
       </div>
@@ -716,8 +729,61 @@ function abrirModalUpload(){
   if (!BASE_SEL){ toast('Selecione uma base primeiro', 'err'); return; }
   document.getElementById('upTexto').value = '';
   document.getElementById('upInfo').textContent = '';
+  document.getElementById('upArquivoInfo').textContent = '';
+  const fi = document.getElementById('upArquivo'); if (fi) fi.value = '';
   abrirModal('modalUpload');
   setTimeout(() => document.getElementById('upTexto').focus(), 100);
+}
+
+// Importar CSV / TXT direto no textarea
+function importarCsvArquivo(inp){
+  const f = inp.files && inp.files[0];
+  if (!f) return;
+  if (f.size > 10 * 1024 * 1024){
+    toast('Arquivo grande demais (máx 10 MB)', 'err');
+    inp.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = function(e){
+    let txt = String(e.target.result || '');
+    // tira BOM UTF-8 se vier do Excel
+    if (txt.charCodeAt(0) === 0xFEFF) txt = txt.slice(1);
+    // pula cabeçalho se a 1ª linha parece ser header
+    const linhas = txt.split(/\r?\n/);
+    if (linhas.length && /telefone|numero|número|celular|phone/i.test(linhas[0]) && !/\d{8,}/.test(linhas[0])){
+      linhas.shift();
+    }
+    const limpo = linhas.join('\n').trim();
+    document.getElementById('upTexto').value = limpo;
+    const total = limpo ? limpo.split(/\r?\n/).filter(x => x.trim()).length : 0;
+    document.getElementById('upArquivoInfo').innerHTML =
+      '<i class="bi bi-check-circle" style="color:var(--ok)"></i> ' +
+      escHtml(f.name) + ' · ' + total + ' linha(s)';
+    inp.value = '';
+  };
+  reader.onerror = function(){
+    toast('Erro ao ler arquivo', 'err');
+    inp.value = '';
+  };
+  reader.readAsText(f, 'utf-8');
+}
+
+// Modelo CSV pra baixar
+function baixarModeloCsv(){
+  const csv = 'telefone,nome\r\n'
+            + '5511999999999,João Silva\r\n'
+            + '5511988887777,Maria Souza\r\n'
+            + '5511977776666,\r\n';
+  const blob = new Blob(['﻿' + csv], {type:'text/csv;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'modelo-base-leads.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 async function enviarUpload(){
