@@ -349,15 +349,32 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
     <div class="modal-body">
       <div class="badge-info" style="margin-bottom:12px">
         <i class="bi bi-info-circle"></i>
-        <div>Cole uma lista no formato <code>telefone,nome</code> (um por linha). Também aceita <code>nome;telefone</code>, só telefone ou TAB. Duplicados dentro da base são ignorados.</div>
+        <div>Cole uma lista no formato <code>telefone,nome</code> (um por linha). Também aceita <code>nome;telefone</code>, só telefone ou TAB. Duplicados dentro da base são sempre ignorados.</div>
       </div>
       <div class="field">
         <label class="label">Leads (um por linha)</label>
-        <textarea class="textarea" id="upTexto" style="min-height:280px" placeholder="5511999999999,João Silva
+        <textarea class="textarea" id="upTexto" style="min-height:240px" placeholder="5511999999999,João Silva
 5511988887777,Maria
 5511977776666"></textarea>
       </div>
-      <div id="upInfo" style="font-size:.78rem;color:var(--muted)"></div>
+      <div class="field">
+        <label class="label">Filtros de importação (só contatos novos)</label>
+        <label style="display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none;padding:10px 12px;background:#f5f8fd;border:1px solid #dae4f2;border-radius:8px;margin-bottom:8px">
+          <input type="checkbox" id="upDedupOutras" checked style="width:18px;height:18px;cursor:pointer">
+          <div>
+            <div style="font-weight:600;font-size:.86rem">Pular quem já está em outra base</div>
+            <div style="font-size:.73rem;color:var(--muted)">Se o telefone já aparece em qualquer outra base de leads, é ignorado.</div>
+          </div>
+        </label>
+        <label style="display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none;padding:10px 12px;background:#f5f8fd;border:1px solid #dae4f2;border-radius:8px">
+          <input type="checkbox" id="upDedupChat" style="width:18px;height:18px;cursor:pointer">
+          <div>
+            <div style="font-weight:600;font-size:.86rem">Pular quem já tem chat (conversa no sistema)</div>
+            <div style="font-size:.73rem;color:var(--muted)">Telefones que já receberam ou enviaram mensagem no chat são ignorados.</div>
+          </div>
+        </label>
+      </div>
+      <div id="upInfo" style="font-size:.82rem;color:var(--muted)"></div>
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost" onclick="fecharModal('modalUpload')">Cancelar</button>
@@ -689,11 +706,32 @@ function abrirModalUpload(){
 async function enviarUpload(){
   const texto = document.getElementById('upTexto').value;
   if (!texto.trim()){ toast('Cole pelo menos 1 lead', 'err'); return; }
-  const r = await api('/chat-base-upload', { base_id: BASE_SEL.id, texto, usuario: USUARIO });
-  if (!r.ok){ toast(r.erro||'falha', 'err'); return; }
-  const info = `✅ ${r.adicionados} adicionados · ${r.duplicados_ignorados} duplicados · ${r.invalidos} inválidos`;
-  document.getElementById('upInfo').textContent = info;
-  toast(info);
+  const dedup_outras_bases = document.getElementById('upDedupOutras').checked;
+  const dedup_com_chat     = document.getElementById('upDedupChat').checked;
+  const contaSel = document.getElementById('dsConta').value || BASE_SEL.conta_id || '';
+  document.getElementById('upInfo').textContent = 'Processando...';
+  const r = await api('/chat-base-upload', {
+    base_id: BASE_SEL.id,
+    texto,
+    usuario: USUARIO,
+    dedup_outras_bases,
+    dedup_com_chat,
+    dedup_conta_id: contaSel || '',
+  });
+  if (!r.ok){
+    document.getElementById('upInfo').textContent = '';
+    toast(r.erro||'falha', 'err');
+    return;
+  }
+  const bits = [
+    `<b style="color:var(--ok)">${r.adicionados}</b> adicionados`,
+    r.duplicados_ignorados ? `${r.duplicados_ignorados} já estavam nesta base` : null,
+    r.pulados_outras_bases ? `${r.pulados_outras_bases} em outra base` : null,
+    r.pulados_com_chat ? `${r.pulados_com_chat} com chat existente` : null,
+    r.invalidos ? `${r.invalidos} inválidos` : null,
+  ].filter(Boolean).join(' · ');
+  document.getElementById('upInfo').innerHTML = '✅ ' + bits;
+  toast(`${r.adicionados} adicionados · ${(r.duplicados_ignorados||0)+(r.pulados_outras_bases||0)+(r.pulados_com_chat||0)} pulados`);
   fecharModal('modalUpload');
   await carregarBases();
   carregarLeads();

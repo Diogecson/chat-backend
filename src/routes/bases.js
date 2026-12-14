@@ -208,10 +208,67 @@ export default async function basesRoutes(fastify) {
     }
     if (!prontos.length) return reply.code(400).send({ ok: false, erro: 'nenhum telefone valido' });
 
-    // Bulk insert via unnest, ON CONFLICT DO NOTHING pra dedup por (base_id, telefone)
-    const tels = prontos.map(p => p.telefone);
-    const nomes = prontos.map(p => p.nome);
-    const extras = prontos.map(p => JSON.stringify(p.extra_vars));
+    // Flags de dedup entre bases / contra chat
+    const dedup_outras_bases = !!b.dedup_outras_bases; // pula se o telefone já está em qualquer outra base
+    const dedup_com_chat     = !!b.dedup_com_chat;     // pula se o telefone já tem msg em chat_mensagens
+    const dedup_conta_id     = String(b.dedup_conta_id || '').trim(); // conta p/ checar chat (opcional, '' = todas)
+
+    let filtrados = prontos.slice();
+    let pulados_outras_bases = 0;
+    let pulados_com_chat = 0;
+
+    if (dedup_outras_bases && filtrados.length) {
+      const telsIn = filtrados.map(p => p.telefone);
+      const r = await query(
+        `SELECT DISTINCT telefone
+           FROM chat_bases_leads
+          WHERE base_id <> $1
+            AND telefone = ANY($2::text[])`,
+        [base_id, telsIn]
+      );
+      const emOutras = new Set(r.rows.map(x => String(x.telefone)));
+      const antes = filtrados.length;
+      filtrados = filtrados.filter(p => !emOutras.has(p.telefone));
+      pulados_outras_bases = antes - filtrados.length;
+    }
+
+    if (dedup_com_chat && filtrados.length) {
+      const telsIn = filtrados.map(p => p.telefone);
+      // chat_mensagens guarda telefone sem o 55 em alguns casos, com 55 em outros.
+      // Normaliza ambos os lados: compara os 11 últimos dígitos.
+      const sql = dedup_conta_id
+        ? `SELECT DISTINCT RIGHT(regexp_replace(telefone,'\\D','','g'), 11) AS t11
+             FROM chat_mensagens
+            WHERE conta_id = $2
+              AND RIGHT(regexp_replace(telefone,'\\D','','g'), 11) = ANY($1::text[])`
+        : `SELECT DISTINCT RIGHT(regexp_replace(telefone,'\\D','','g'), 11) AS t11
+             FROM chat_mensagens
+            WHERE RIGHT(regexp_replace(telefone,'\\D','','g'), 11) = ANY($1::text[])`;
+      const telsIn11 = telsIn.map(t => t.slice(-11));
+      const params = dedup_conta_id ? [telsIn11, dedup_conta_id] : [telsIn11];
+      const r = await query(sql, params);
+      const comChat = new Set(r.rows.map(x => String(x.t11)));
+      const antes = filtrados.length;
+      filtrados = filtrados.filter(p => !comChat.has(p.telefone.slice(-11)));
+      pulados_com_chat = antes - filtrados.length;
+    }
+
+    if (!filtrados.length) {
+      return {
+        ok: true,
+        adicionados: 0,
+        duplicados_ignorados: 0,
+        pulados_outras_bases,
+        pulados_com_chat,
+        recebidos: leads.length,
+        invalidos: leads.length - prontos.length,
+      };
+    }
+
+    // Bulk insert via unnest, ON CONFLICT DO NOTHING pra dedup dentro da base
+    const tels = filtrados.map(p => p.telefone);
+    const nomes = filtrados.map(p => p.nome);
+    const extras = filtrados.map(p => JSON.stringify(p.extra_vars));
     const ins = await query(
       `INSERT INTO chat_bases_leads (base_id, telefone, nome, extra_vars)
        SELECT $1, t, n, e::jsonb
@@ -223,7 +280,9 @@ export default async function basesRoutes(fastify) {
     return {
       ok: true,
       adicionados: ins.rowCount,
-      duplicados_ignorados: prontos.length - ins.rowCount,
+      duplicados_ignorados: filtrados.length - ins.rowCount, // já existiam NESSA base
+      pulados_outras_bases,
+      pulados_com_chat,
       recebidos: leads.length,
       invalidos: leads.length - prontos.length,
     };
