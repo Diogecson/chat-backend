@@ -198,8 +198,26 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
 
           <div class="field">
             <label class="label">Template aprovado</label>
-            <select class="select" id="dsTpl" onchange="dsRenderPreview()"><option value="">— selecione uma conta primeiro —</option></select>
-            <div class="helper">Só templates com status <b>APPROVED</b> aparecem aqui. Para criar um novo, vá na aba <b>Templates</b>.</div>
+            <div class="tpl-combo" id="tplCombo" style="position:relative">
+              <button type="button" id="tplTrigger" onclick="tplToggle()"
+                      style="width:100%;padding:9px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:.88rem;text-align:left">
+                <i class="bi bi-file-earmark-text" style="color:var(--meta)"></i>
+                <span id="tplLabel" style="flex:1;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">— selecione uma conta primeiro —</span>
+                <i class="bi bi-chevron-down" style="color:#94a3b8;font-size:.78rem"></i>
+              </button>
+              <div id="tplPop" style="display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(7,28,60,.18);z-index:120;flex-direction:column;max-height:420px">
+                <div style="padding:8px;border-bottom:1px solid var(--line);position:relative">
+                  <i class="bi bi-search" style="position:absolute;left:18px;top:50%;transform:translateY(-50%);color:#94a3b8;font-size:.8rem;pointer-events:none"></i>
+                  <input type="text" id="tplBusca" placeholder="Buscar template…" autocomplete="off"
+                         style="width:100%;padding:7px 10px 7px 30px;border:1px solid var(--line);border-radius:6px;font-size:.84rem;outline:none"
+                         oninput="tplRender()">
+                </div>
+                <div id="tplLista" style="overflow-y:auto;max-height:340px;padding:4px"></div>
+              </div>
+              <div id="tplHoverPreview" style="display:none;position:fixed;background:#0f1b2d;color:#fff;border-radius:10px;box-shadow:0 14px 40px rgba(0,0,0,.35);padding:12px 14px;max-width:360px;font-size:.78rem;line-height:1.5;z-index:9000;pointer-events:none;white-space:pre-wrap"></div>
+            </div>
+            <input type="hidden" id="dsTpl">
+            <div class="helper">Só templates com status <b>APPROVED</b> são selecionáveis. Passe o mouse em cima pra ver o corpo da mensagem.</div>
           </div>
 
           <div class="field" id="dsVarsWrap" style="display:none">
@@ -344,6 +362,49 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
     <div class="modal-foot">
       <button class="btn btn-ghost" onclick="fecharModal('modalUpload')">Cancelar</button>
       <button class="btn btn-primary" onclick="enviarUpload()"><i class="bi bi-upload"></i> Enviar</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: visualizar template -->
+<div class="modal-bg" id="modalVerTpl">
+  <div class="modal">
+    <div class="modal-head">
+      <h3><i class="bi bi-file-earmark-text"></i> <span id="mvtNome">Template</span></h3>
+      <button class="btn btn-ghost btn-sm" onclick="fecharModal('modalVerTpl')"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="modal-body">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;align-items:center">
+        <span class="label" style="margin:0">Status:</span> <span id="mvtStatus"></span>
+        <span class="label" style="margin:0">Categoria:</span> <span id="mvtCategoria" style="font-size:.82rem;font-weight:700"></span>
+        <span class="label" style="margin:0">Idioma:</span> <span id="mvtLang" style="font-size:.82rem;font-weight:700"></span>
+      </div>
+      <div style="margin-bottom:10px">
+        <div class="label">Pré-visualização (como o lead vai receber)</div>
+        <div style="background:#ece5dd;padding:18px;border-radius:12px;display:flex;justify-content:flex-end">
+          <div style="background:#dcf8c6;max-width:80%;padding:10px 14px;border-radius:12px 12px 2px 12px;box-shadow:0 1px 1px rgba(0,0,0,.08);font-size:.88rem;line-height:1.45;color:#111;white-space:pre-wrap" id="mvtBubble"></div>
+        </div>
+      </div>
+      <div class="field">
+        <div class="label">Corpo bruto (como está na Meta)</div>
+        <div class="preview" id="mvtBody" style="max-height:200px;overflow-y:auto"></div>
+      </div>
+      <div class="field" id="mvtHeaderWrap" style="display:none">
+        <div class="label">Header</div>
+        <div class="preview" id="mvtHeader"></div>
+      </div>
+      <div class="field" id="mvtFooterWrap" style="display:none">
+        <div class="label">Footer</div>
+        <div class="preview" id="mvtFooter"></div>
+      </div>
+      <div class="field" id="mvtButtonsWrap" style="display:none">
+        <div class="label">Botões</div>
+        <div id="mvtButtons" style="display:flex;flex-direction:column;gap:6px"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" onclick="fecharModal('modalVerTpl')">Fechar</button>
+      <button class="btn btn-primary" onclick="usarTemplateDoModal()"><i class="bi bi-send-fill"></i> Usar neste disparo</button>
     </div>
   </div>
 </div>
@@ -698,19 +759,26 @@ async function removerLeadsSelecionados(){
 }
 
 // ===================================================================
-// Tab: Templates
+// Combobox custom de template (com preview hover)  -- igual disparos.html
 // ===================================================================
+let TPL_SEL_NAME = ''; // nome do template escolhido (vive no hidden #dsTpl)
+
 function dsRefreshTpls(){
   const conta = document.getElementById('dsConta').value;
-  if (!conta){ document.getElementById('dsTpl').innerHTML = '<option value="">— selecione uma conta primeiro —</option>'; return; }
+  if (!conta){
+    document.getElementById('tplLabel').textContent = '— selecione uma conta primeiro —';
+    document.getElementById('dsTpl').value = '';
+    TPL_SEL_NAME = '';
+    dsRenderPreview();
+    return;
+  }
   // Sincroniza o seletor da aba Templates também
   document.getElementById('tplConta').value = conta;
   carregarTemplatesSilencio(conta).then(() => {
-    const aprovados = TEMPLATES.filter(t => (t.status||'').toUpperCase() === 'APPROVED');
-    const html = ['<option value="">— selecione um template —</option>']
-      .concat(aprovados.map(t => `<option value="${escHtml(t.name)}" data-body="${escHtml(bodyOf(t))}">${escHtml(t.name)}</option>`))
-      .join('');
-    document.getElementById('dsTpl').innerHTML = html;
+    document.getElementById('tplLabel').textContent = '— selecione um template —';
+    document.getElementById('dsTpl').value = '';
+    TPL_SEL_NAME = '';
+    tplRender();
     dsRenderPreview();
   });
 }
@@ -725,10 +793,92 @@ function bodyOf(t){
   return c ? (c.text||'') : '';
 }
 
+function tplToggle(){
+  const pop = document.getElementById('tplPop');
+  if (!pop) return;
+  const aberto = pop.style.display === 'flex';
+  if (aberto){ tplFechar(); return; }
+  tplRender();
+  pop.style.display = 'flex';
+  setTimeout(() => document.getElementById('tplBusca')?.focus(), 80);
+}
+function tplFechar(){
+  const pop = document.getElementById('tplPop'); if (pop) pop.style.display = 'none';
+  tplEsconderPreview();
+}
+function tplRender(){
+  const el = document.getElementById('tplLista');
+  if (!el) return;
+  if (!TEMPLATES || !TEMPLATES.length){
+    el.innerHTML = '<div style="padding:12px;text-align:center;color:#7b8aa0;font-size:.78rem">— nenhum template —</div>';
+    return;
+  }
+  const q = (document.getElementById('tplBusca')?.value || '').trim().toLowerCase();
+  const items = TEMPLATES
+    .map((t, i) => ({ t, i }))
+    .filter(({t}) => !q || t.name.toLowerCase().includes(q) || (t.language||'').toLowerCase().includes(q))
+    .map(({t, i}) => {
+      const st = (t.status||'?').toUpperCase();
+      const body = bodyOf(t).replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      const ativo = t.name === TPL_SEL_NAME;
+      const canPick = st === 'APPROVED';
+      const bg = ativo ? '#e7f0fe' : '';
+      const corStatus = st==='APPROVED' ? '#16a34a' : (st==='PAUSED'?'#f59e0b':'#dc2626');
+      return `<div class="tpl-item" data-idx="${i}" data-body="${encodeURIComponent(body)}"
+                   style="padding:8px 10px;border-radius:6px;cursor:${canPick?'pointer':'not-allowed'};opacity:${canPick?1:.5};font-size:.82rem;display:flex;align-items:center;gap:8px;background:${bg}"
+                   onmouseover="tplMostrarPreview(event, this)"
+                   onmouseout="tplEsconderPreview()"
+                   onclick="${canPick?('tplEscolher('+i+')'):'void(0)'}">
+                <i class="bi bi-file-earmark-text" style="color:${canPick?'var(--meta)':'#94a3b8'}"></i>
+                <div style="flex:1;min-width:0">
+                  <div style="font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(t.name)}</div>
+                  <div style="font-size:.7rem;color:#64748b">${escHtml(t.language||'')} · <b style="color:${corStatus}">${st}</b></div>
+                </div>
+                ${ativo?'<i class="bi bi-check2" style="color:var(--meta);font-size:1rem"></i>':''}
+              </div>`;
+    }).join('');
+  el.innerHTML = items || '<div style="padding:12px;text-align:center;color:#7b8aa0;font-size:.78rem">Nenhum resultado</div>';
+}
+function tplEscolher(i){
+  const t = TEMPLATES[i];
+  if (!t) return;
+  TPL_SEL_NAME = t.name;
+  document.getElementById('dsTpl').value = t.name;
+  document.getElementById('tplLabel').textContent = t.name + ' (' + (t.language||'') + ')';
+  tplFechar();
+  dsRenderPreview();
+}
+function tplMostrarPreview(ev, item){
+  const prev = document.getElementById('tplHoverPreview');
+  if (!prev) return;
+  const bodyEnc = item.getAttribute('data-body') || '';
+  const body = decodeURIComponent(bodyEnc);
+  if (!body){ tplEsconderPreview(); return; }
+  prev.innerHTML = body;
+  prev.style.display = 'block';
+  const r = item.getBoundingClientRect();
+  const w = 340;
+  let left = r.right + 12;
+  if (left + w > window.innerWidth) left = Math.max(10, r.left - w - 12);
+  let top = r.top;
+  const prevH = prev.offsetHeight || 200;
+  if (top + prevH > window.innerHeight - 10) top = Math.max(10, window.innerHeight - prevH - 10);
+  prev.style.left = left + 'px';
+  prev.style.top = top + 'px';
+}
+function tplEsconderPreview(){
+  const prev = document.getElementById('tplHoverPreview'); if (prev) prev.style.display = 'none';
+}
+// Fecha ao clicar fora
+document.addEventListener('click', e => {
+  const combo = document.getElementById('tplCombo');
+  if (combo && !combo.contains(e.target)) tplFechar();
+});
+
 function dsRenderPreview(){
-  const sel = document.getElementById('dsTpl');
-  const opt = sel.options[sel.selectedIndex];
-  let body = opt ? (opt.dataset.body||'') : '';
+  // Pega o body a partir do TEMPLATES (pelo nome selecionado)
+  const t = TEMPLATES.find(x => x.name === TPL_SEL_NAME);
+  let body = t ? bodyOf(t) : '';
   if (!body){ document.getElementById('dsPreview').textContent = '— selecione um template —'; document.getElementById('dsVarsWrap').style.display = 'none'; return; }
   const vars = body.match(/\{\{\d+\}\}/g) || [];
   const uniq = Array.from(new Set(vars));
@@ -751,9 +901,8 @@ function dsRenderPreview(){
 }
 
 function dsAtualizarPreview(){
-  const sel = document.getElementById('dsTpl');
-  const opt = sel.options[sel.selectedIndex];
-  let body = opt ? (opt.dataset.body||'') : '';
+  const t = TEMPLATES.find(x => x.name === TPL_SEL_NAME);
+  let body = t ? bodyOf(t) : '';
   const campos = Array.from(document.querySelectorAll('.var-field'));
   campos.forEach(c => {
     const v = (c.value||'').replace(/\{nome\}/gi, '[Nome do lead]');
@@ -783,14 +932,17 @@ async function carregarTemplates(){
     <table class="tbl">
       <thead><tr><th>Nome</th><th>Status</th><th>Categoria</th><th>Idioma</th><th>Corpo</th><th></th></tr></thead>
       <tbody>
-        ${TEMPLATES.map(t => `
+        ${TEMPLATES.map((t,i) => `
           <tr>
             <td style="font-weight:700">${escHtml(t.name)}</td>
             <td>${statusPill(t.status)}</td>
             <td style="font-size:.78rem">${escHtml(t.category||'')}</td>
             <td style="font-size:.78rem">${escHtml(t.language||'')}</td>
             <td style="font-size:.76rem;max-width:380px;color:var(--muted)">${escHtml(bodyOf(t)).substring(0,140)}${bodyOf(t).length>140?'…':''}</td>
-            <td><button class="btn btn-danger btn-sm" onclick="excluirTemplate('${escHtml(t.name)}')"><i class="bi bi-trash"></i></button></td>
+            <td style="white-space:nowrap">
+              <button class="btn btn-ghost btn-sm" title="Visualizar template" onclick="abrirModalVerTemplate(${i})"><i class="bi bi-eye"></i></button>
+              <button class="btn btn-danger btn-sm" title="Excluir" onclick="excluirTemplate('${escHtml(t.name)}')"><i class="bi bi-trash"></i></button>
+            </td>
           </tr>
         `).join('')}
       </tbody>
@@ -830,6 +982,80 @@ async function criarTemplate(){
   carregarTemplates();
 }
 
+let MVT_IDX = -1;
+function abrirModalVerTemplate(i){
+  const t = TEMPLATES[i];
+  if (!t){ toast('Template não encontrado', 'err'); return; }
+  MVT_IDX = i;
+  document.getElementById('mvtNome').textContent = t.name;
+  document.getElementById('mvtStatus').innerHTML = statusPill(t.status);
+  document.getElementById('mvtCategoria').textContent = t.category || '—';
+  document.getElementById('mvtLang').textContent = t.language || '—';
+
+  const comps = t.components || [];
+  const headerC = comps.find(c => (c.type||'').toUpperCase() === 'HEADER');
+  const bodyC = comps.find(c => (c.type||'').toUpperCase() === 'BODY');
+  const footerC = comps.find(c => (c.type||'').toUpperCase() === 'FOOTER');
+  const buttonsC = comps.find(c => (c.type||'').toUpperCase() === 'BUTTONS');
+
+  // Bubble preview
+  let bubble = '';
+  if (headerC && headerC.text) bubble += `<b>${escHtml(headerC.text)}</b>\n`;
+  if (bodyC && bodyC.text) bubble += escHtml(bodyC.text);
+  if (footerC && footerC.text) bubble += `\n\n<span style="color:#667781;font-size:.78rem">${escHtml(footerC.text)}</span>`;
+  // substitui {{N}} por marcações amarelas
+  bubble = bubble.replace(/\{\{(\d+)\}\}/g, (m, n) => `<span style="background:#fff3cd;color:#664d03;padding:1px 6px;border-radius:4px;font-weight:700">[Var ${n}]</span>`);
+  document.getElementById('mvtBubble').innerHTML = bubble || '<i style="color:#999">— sem corpo —</i>';
+
+  document.getElementById('mvtBody').textContent = bodyC ? (bodyC.text||'') : '— sem body —';
+
+  if (headerC && headerC.text){
+    document.getElementById('mvtHeader').textContent = headerC.text;
+    document.getElementById('mvtHeaderWrap').style.display = '';
+  } else {
+    document.getElementById('mvtHeaderWrap').style.display = 'none';
+  }
+  if (footerC && footerC.text){
+    document.getElementById('mvtFooter').textContent = footerC.text;
+    document.getElementById('mvtFooterWrap').style.display = '';
+  } else {
+    document.getElementById('mvtFooterWrap').style.display = 'none';
+  }
+  if (buttonsC && Array.isArray(buttonsC.buttons) && buttonsC.buttons.length){
+    const html = buttonsC.buttons.map(b => `
+      <div style="padding:8px 12px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;font-size:.82rem;display:flex;align-items:center;gap:8px">
+        <i class="bi bi-${b.type==='URL'?'link-45deg':(b.type==='PHONE_NUMBER'?'telephone':'reply-fill')}" style="color:var(--meta)"></i>
+        <div style="flex:1">
+          <div style="font-weight:700">${escHtml(b.text||'')}</div>
+          <div style="font-size:.72rem;color:var(--muted)">${escHtml(b.type||'')}${b.url?' · '+escHtml(b.url):''}${b.phone_number?' · '+escHtml(b.phone_number):''}</div>
+        </div>
+      </div>
+    `).join('');
+    document.getElementById('mvtButtons').innerHTML = html;
+    document.getElementById('mvtButtonsWrap').style.display = '';
+  } else {
+    document.getElementById('mvtButtonsWrap').style.display = 'none';
+  }
+  abrirModal('modalVerTpl');
+}
+
+function usarTemplateDoModal(){
+  const t = TEMPLATES[MVT_IDX];
+  if (!t){ fecharModal('modalVerTpl'); return; }
+  const status = (t.status||'').toUpperCase();
+  if (status !== 'APPROVED'){
+    toast('Só templates APPROVED podem ser disparados', 'warn');
+    return;
+  }
+  TPL_SEL_NAME = t.name;
+  document.getElementById('dsTpl').value = t.name;
+  document.getElementById('tplLabel').textContent = t.name + ' (' + (t.language||'') + ')';
+  dsRenderPreview();
+  fecharModal('modalVerTpl');
+  irTab('disparar');
+  toast('Template selecionado — ajuste as variáveis e dispare', 'ok');
+}
+
 async function excluirTemplate(nome){
   if (!confirm(`Excluir o template "${nome}" em todos os idiomas? (Meta)`)) return;
   const conta_id = document.getElementById('tplConta').value;
@@ -853,10 +1079,10 @@ async function dispararBase(){
   if (quantidade < 1){ toast('Quantidade inválida', 'err'); return; }
   const pular_existentes = document.getElementById('dsPularExist').checked;
 
-  // Monta body do template
-  const sel = document.getElementById('dsTpl');
-  const opt = sel.options[sel.selectedIndex];
-  const template_body_text = opt ? (opt.dataset.body||'') : '';
+  // Monta body do template (do TEMPLATES, pelo nome escolhido)
+  const tObj = TEMPLATES.find(x => x.name === template_name);
+  const template_body_text = tObj ? bodyOf(tObj) : '';
+  const template_language = tObj ? (tObj.language||'pt_BR') : 'pt_BR';
   const template_body_vars = Array.from(document.querySelectorAll('.var-field')).map(c => c.value||'{nome}');
 
   const btn = document.getElementById('btnDisparar');
@@ -869,7 +1095,7 @@ async function dispararBase(){
     usuario: USUARIO,
     conta_id,
     template_name,
-    template_language: (opt && opt.getAttribute('data-lang')) || 'pt_BR',
+    template_language,
     template_body_text,
     template_body_vars,
     pular_existentes,
