@@ -1,0 +1,457 @@
+// Rotas de "Bases" — listas de leads pra disparo em lote.
+//
+// Modelo:
+//   chat_bases        → a base em si (nome, descricao, dono)
+//   chat_bases_leads  → telefones (telefone, nome, extra, consumido_em, consumido_por)
+//
+// Fluxo:
+//   1) Usuário cria base, sobe CSV/lista de telefones.
+//   2) Usuário escolhe quantos quer disparar (limite 1000 por lote),
+//      escolhe o template e clica Disparar.
+//   3) Backend pega N leads não consumidos (FIFO), marca como consumidos
+//      pra ele mesmo, e chama handleDisparoCriar com dono=<usuario>.
+//      → modo "fechado": o próprio consultor é o dono (pesca_consultor),
+//        então quando o lead responder, cron pesca-atribuir atribui a ele.
+//   4) Da próxima vez que o consultor pedir, pega o próximo lote.
+
+import { query } from '../services/db.js';
+import { hasDb } from '../config.js';
+import { handleDisparoCriar } from './disparos.js';
+
+const LIMITE_POR_DISPARO = 1000;
+
+let _ensured = false;
+async function ensureSchema() {
+  if (_ensured) return;
+  try {
+    await query(`
+      CREATE TABLE IF NOT EXISTS chat_bases (
+        id          BIGSERIAL PRIMARY KEY,
+        nome        TEXT NOT NULL,
+        descricao   TEXT DEFAULT '',
+        conta_id    TEXT,
+        criado_por  TEXT,
+        criado_em   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await query(`CREATE UNIQUE INDEX IF NOT EXISTS chat_bases_nome_uq ON chat_bases (LOWER(nome))`);
+
+    await query(`
+      CREATE TABLE IF NOT EXISTS chat_bases_leads (
+        id             BIGSERIAL PRIMARY KEY,
+        base_id        BIGINT NOT NULL REFERENCES chat_bases(id) ON DELETE CASCADE,
+        telefone       TEXT NOT NULL,
+        nome           TEXT DEFAULT '',
+        extra_vars     JSONB DEFAULT '[]'::jsonb,
+        criado_em      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        consumido_em   TIMESTAMPTZ,
+        consumido_por  TEXT,
+        campanha_codigo TEXT
+      )
+    `);
+    await query(`CREATE UNIQUE INDEX IF NOT EXISTS chat_bases_leads_uq ON chat_bases_leads (base_id, telefone)`);
+    await query(`CREATE INDEX IF NOT EXISTS chat_bases_leads_consumido_idx ON chat_bases_leads (base_id, consumido_em)`);
+
+    _ensured = true;
+  } catch (err) {
+    console.error('[bases] ensureSchema', err.message);
+  }
+}
+export { ensureSchema };
+
+function normPhone(raw) {
+  let tel = String(raw || '').replace(/\D/g, '');
+  if (!tel) return '';
+  // Normaliza BR: 55 + DDD + numero
+  if (tel.length === 10 || tel.length === 11) tel = '55' + tel;
+  if (tel.length < 12 || tel.length > 15) return '';
+  return tel;
+}
+
+export default async function basesRoutes(fastify) {
+
+  // GET /webhook/chat-bases-list → lista bases com contadores
+  //   ?usuario=X  (opcional: filtra bases visíveis; admin vê tudo)
+  //   ?conta_id=X (opcional: filtra por conta)
+  fastify.get('/webhook/chat-bases-list', async (req, reply) => {
+    if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
+    await ensureSchema();
+    const conta_id = String(req.query?.conta_id || '').trim();
+    const params = [];
+    const where = [];
+    if (conta_id && conta_id !== '__all__') {
+      params.push(conta_id);
+      where.push(`(b.conta_id = $${params.length} OR b.conta_id IS NULL OR b.conta_id = '')`);
+    }
+    const sql = `
+      SELECT b.id, b.nome, b.descricao, b.conta_id, b.criado_por, b.criado_em,
+             COALESCE(COUNT(l.id)::INT, 0)                                                AS total,
+             COALESCE(COUNT(l.id) FILTER (WHERE l.consumido_em IS NULL)::INT, 0)          AS disponiveis,
+             COALESCE(COUNT(l.id) FILTER (WHERE l.consumido_em IS NOT NULL)::INT, 0)      AS consumidos
+        FROM chat_bases b
+   LEFT JOIN chat_bases_leads l ON l.base_id = b.id
+       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    GROUP BY b.id
+    ORDER BY LOWER(b.nome)
+    `;
+    try {
+      const r = await query(sql, params);
+      return { ok: true, bases: r.rows };
+    } catch (err) {
+      reply.code(500);
+      return { ok: false, erro: err.message };
+    }
+  });
+
+  // POST /webhook/chat-base-save → cria/renomeia/atualiza base
+  fastify.post('/webhook/chat-base-save', async (req, reply) => {
+    if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
+    await ensureSchema();
+    const b = req.body || {};
+    const id = b.id ? Number(b.id) : null;
+    const nome = String(b.nome || '').trim().substring(0, 120);
+    const descricao = String(b.descricao || '').trim().substring(0, 500);
+    const conta_id = String(b.conta_id || '').trim() || null;
+    const criado_por = String(b.usuario || '').trim().toLowerCase() || null;
+    if (!nome) return reply.code(400).send({ ok: false, erro: 'nome obrigatorio' });
+    if (id) {
+      const upd = await query(
+        `UPDATE chat_bases SET nome=$2, descricao=$3, conta_id=$4 WHERE id=$1 RETURNING id, nome, descricao`,
+        [id, nome, descricao, conta_id]
+      );
+      if (!upd.rowCount) return reply.code(404).send({ ok: false, erro: 'base nao encontrada' });
+      return { ok: true, base: upd.rows[0] };
+    }
+    try {
+      const ins = await query(
+        `INSERT INTO chat_bases (nome, descricao, conta_id, criado_por)
+         VALUES ($1,$2,$3,$4) RETURNING id, nome, descricao, conta_id`,
+        [nome, descricao, conta_id, criado_por]
+      );
+      return { ok: true, base: ins.rows[0] };
+    } catch (e) {
+      if (String(e.message || '').includes('duplicate key')) {
+        return reply.code(400).send({ ok: false, erro: 'Já existe uma base com esse nome' });
+      }
+      reply.code(500);
+      return { ok: false, erro: e.message };
+    }
+  });
+
+  // POST /webhook/chat-base-delete → exclui base (cascade nos leads)
+  fastify.post('/webhook/chat-base-delete', async (req, reply) => {
+    if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
+    await ensureSchema();
+    const id = Number((req.body || {}).id);
+    if (!id) return reply.code(400).send({ ok: false, erro: 'id obrigatorio' });
+    const r = await query(`DELETE FROM chat_bases WHERE id=$1 RETURNING id`, [id]);
+    if (!r.rowCount) return reply.code(404).send({ ok: false, erro: 'nao encontrada' });
+    return { ok: true };
+  });
+
+  // POST /webhook/chat-base-upload → adiciona leads a uma base
+  //   body: { base_id, leads:[{telefone, nome, extra_vars?}] }
+  //   ou:   { base_id, texto: "nome;telefone\n..." } (CSV com ; ou ,)
+  fastify.post('/webhook/chat-base-upload', async (req, reply) => {
+    if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
+    await ensureSchema();
+    const b = req.body || {};
+    const base_id = Number(b.base_id);
+    if (!base_id) return reply.code(400).send({ ok: false, erro: 'base_id obrigatorio' });
+    // Confere que a base existe
+    const ok = await query(`SELECT id FROM chat_bases WHERE id=$1`, [base_id]);
+    if (!ok.rowCount) return reply.code(404).send({ ok: false, erro: 'base nao encontrada' });
+
+    // Normaliza entrada em array
+    let leads = [];
+    if (Array.isArray(b.leads)) {
+      leads = b.leads;
+    } else if (b.texto) {
+      const linhas = String(b.texto).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      for (const ln of linhas) {
+        // separa por ; , ou tab — detecta se o 1º campo é nome ou telefone
+        const partes = ln.split(/[;,\t]/).map(s => s.trim()).filter(Boolean);
+        if (!partes.length) continue;
+        let tel = '', nome = '';
+        // Se só tem 1 campo → é telefone
+        if (partes.length === 1) {
+          tel = partes[0];
+        } else {
+          // Dois+ campos: procura o que parece telefone
+          const telIdx = partes.findIndex(p => /^\+?\d[\d\s\-()]{7,}$/.test(p));
+          if (telIdx >= 0) {
+            tel = partes[telIdx];
+            nome = partes.filter((_, i) => i !== telIdx).join(' ');
+          } else {
+            // Formato "nome;telefone" clássico
+            nome = partes[0];
+            tel = partes[1];
+          }
+        }
+        leads.push({ telefone: tel, nome });
+      }
+    }
+
+    // Normaliza e dedup
+    const seen = new Set();
+    const prontos = [];
+    for (const l of leads) {
+      const tel = normPhone(l?.telefone);
+      if (!tel) continue;
+      if (seen.has(tel)) continue;
+      seen.add(tel);
+      prontos.push({
+        telefone: tel,
+        nome: String(l?.nome || '').substring(0, 120),
+        extra_vars: Array.isArray(l?.extra_vars) ? l.extra_vars : [],
+      });
+    }
+    if (!prontos.length) return reply.code(400).send({ ok: false, erro: 'nenhum telefone valido' });
+
+    // Bulk insert via unnest, ON CONFLICT DO NOTHING pra dedup por (base_id, telefone)
+    const tels = prontos.map(p => p.telefone);
+    const nomes = prontos.map(p => p.nome);
+    const extras = prontos.map(p => JSON.stringify(p.extra_vars));
+    const ins = await query(
+      `INSERT INTO chat_bases_leads (base_id, telefone, nome, extra_vars)
+       SELECT $1, t, n, e::jsonb
+         FROM unnest($2::text[], $3::text[], $4::text[]) AS u(t,n,e)
+       ON CONFLICT (base_id, telefone) DO NOTHING
+       RETURNING id`,
+      [base_id, tels, nomes, extras]
+    );
+    return {
+      ok: true,
+      adicionados: ins.rowCount,
+      duplicados_ignorados: prontos.length - ins.rowCount,
+      recebidos: leads.length,
+      invalidos: leads.length - prontos.length,
+    };
+  });
+
+  // GET /webhook/chat-base-leads?base_id=X&estado=disponivel|consumido|todos&limit&offset
+  fastify.get('/webhook/chat-base-leads', async (req, reply) => {
+    if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
+    await ensureSchema();
+    const base_id = Number(req.query?.base_id);
+    if (!base_id) return reply.code(400).send({ ok: false, erro: 'base_id obrigatorio' });
+    const estado = String(req.query?.estado || 'todos').toLowerCase();
+    const limit = Math.min(parseInt(req.query?.limit || '200') || 200, 1000);
+    const offset = Math.max(parseInt(req.query?.offset || '0') || 0, 0);
+    const where = ['base_id = $1'];
+    const params = [base_id];
+    if (estado === 'disponivel') where.push('consumido_em IS NULL');
+    else if (estado === 'consumido') where.push('consumido_em IS NOT NULL');
+    params.push(limit); params.push(offset);
+    const r = await query(
+      `SELECT id, telefone, nome, extra_vars, criado_em, consumido_em, consumido_por, campanha_codigo
+         FROM chat_bases_leads
+        WHERE ${where.join(' AND ')}
+     ORDER BY consumido_em NULLS FIRST, id ASC
+        LIMIT $${params.length - 1} OFFSET $${params.length}`,
+      params
+    );
+    return { ok: true, leads: r.rows };
+  });
+
+  // POST /webhook/chat-base-disparar
+  //   body: {
+  //     base_id, quantidade, usuario, conta_id,
+  //     template_name, template_language?, template_body_text?, template_body_vars?,
+  //     nome_campanha?, pular_existentes?
+  //   }
+  //
+  //   Modo FECHADO: dono = <usuario> (pesca_consultor). O próprio consultor
+  //   que disparou fica como dono da conversa quando o lead responder.
+  fastify.post('/webhook/chat-base-disparar', async (req, reply) => {
+    if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
+    await ensureSchema();
+    const b = req.body || {};
+    const base_id = Number(b.base_id);
+    const usuario = String(b.usuario || '').trim().toLowerCase();
+    const conta_id = String(b.conta_id || '').trim();
+    const template_name = String(b.template_name || '').trim();
+    let quantidade = Math.max(parseInt(b.quantidade || '0') || 0, 1);
+    quantidade = Math.min(quantidade, LIMITE_POR_DISPARO);
+
+    if (!base_id) return reply.code(400).send({ ok: false, erro: 'base_id obrigatorio' });
+    if (!usuario) return reply.code(400).send({ ok: false, erro: 'usuario obrigatorio' });
+    if (!conta_id) return reply.code(400).send({ ok: false, erro: 'conta_id obrigatorio' });
+    if (!template_name) return reply.code(400).send({ ok: false, erro: 'template_name obrigatorio' });
+
+    // 1) Reserva N leads disponíveis — SELECT ... FOR UPDATE SKIP LOCKED
+    //    + marca consumido_em pra bloquear outros disparos concorrentes.
+    //    Devolve os leads reservados.
+    const reserva = await query(
+      `WITH alvo AS (
+         SELECT id FROM chat_bases_leads
+          WHERE base_id = $1 AND consumido_em IS NULL
+          ORDER BY id ASC
+          LIMIT $2
+          FOR UPDATE SKIP LOCKED
+       )
+       UPDATE chat_bases_leads
+          SET consumido_em = NOW(),
+              consumido_por = $3
+        WHERE id IN (SELECT id FROM alvo)
+       RETURNING id, telefone, nome, extra_vars`,
+      [base_id, quantidade, usuario]
+    );
+
+    const reservados = reserva.rows || [];
+    if (!reservados.length) {
+      return reply.code(400).send({ ok: false, erro: 'nao ha leads disponiveis nessa base' });
+    }
+
+    // 2) Monta destinatarios e dispara via handleDisparoCriar (reuso total)
+    const destinatarios = reservados.map(r => ({
+      telefone: String(r.telefone),
+      nome: r.nome || '',
+      extra_vars: Array.isArray(r.extra_vars) ? r.extra_vars : [],
+    }));
+
+    const baseInfo = await query(`SELECT nome FROM chat_bases WHERE id=$1`, [base_id]);
+    const baseNome = baseInfo.rows[0]?.nome || ('base_' + base_id);
+    const nome_campanha = String(b.nome_campanha || '').trim() ||
+      `Base: ${baseNome} — ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`;
+
+    const fakeReq = {
+      body: {
+        conta_id,
+        nome: nome_campanha.substring(0, 120),
+        template_name,
+        template_language: String(b.template_language || 'pt_BR'),
+        template_body_vars: Array.isArray(b.template_body_vars) ? b.template_body_vars : [],
+        template_body_text: String(b.template_body_text || ''),
+        quando_agendar: null,
+        atendente: usuario,
+        usuario,
+        dono: usuario, // ← modo FECHADO: consultor é dono (pesca_consultor)
+        pular_existentes: !!b.pular_existentes,
+        destinatarios,
+      }
+    };
+    let resposta = null;
+    const fakeReply = {
+      code: (n) => ({ send: (payload) => { resposta = { _status: n, ...payload }; return fakeReply; } }),
+      send: (payload) => { resposta = payload; return fakeReply; },
+    };
+    try {
+      const out = await handleDisparoCriar(fakeReq, fakeReply);
+      const r = out || resposta || {};
+      if (r.ok === false) {
+        // Dispensa reserva — devolve os leads pra base
+        await query(
+          `UPDATE chat_bases_leads
+              SET consumido_em = NULL, consumido_por = NULL, campanha_codigo = NULL
+            WHERE id = ANY($1::bigint[])`,
+          [reservados.map(x => x.id)]
+        );
+        reply.code(r._status || 400);
+        return { ok: false, erro: r.erro || 'disparo falhou', reservados_devolvidos: reservados.length };
+      }
+      // 3) Marca o codigo da campanha nos leads reservados
+      if (r.campanha_codigo) {
+        await query(
+          `UPDATE chat_bases_leads SET campanha_codigo = $2 WHERE id = ANY($1::bigint[])`,
+          [reservados.map(x => x.id), r.campanha_codigo]
+        );
+      }
+      return {
+        ok: true,
+        base_id,
+        base_nome: baseNome,
+        quantidade_reservada: reservados.length,
+        campanha_codigo: r.campanha_codigo,
+        total_msgs: r.total_msgs,
+        dedup_removidos: r.dedup_removidos,
+        pulados_existentes: r.pulados_existentes,
+        enqueued: r.enqueued,
+      };
+    } catch (err) {
+      // Falha → devolve leads pra base
+      await query(
+        `UPDATE chat_bases_leads
+            SET consumido_em = NULL, consumido_por = NULL, campanha_codigo = NULL
+          WHERE id = ANY($1::bigint[])`,
+        [reservados.map(x => x.id)]
+      ).catch(() => {});
+      reply.code(500);
+      return { ok: false, erro: err.message, reservados_devolvidos: reservados.length };
+    }
+  });
+
+  // GET /webhook/chat-base-historico?base_id=X → últimos disparos dessa base
+  fastify.get('/webhook/chat-base-historico', async (req, reply) => {
+    if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
+    await ensureSchema();
+    const base_id = Number(req.query?.base_id);
+    if (!base_id) return reply.code(400).send({ ok: false, erro: 'base_id obrigatorio' });
+    const r = await query(
+      `SELECT l.campanha_codigo,
+              c.nome                                     AS campanha_nome,
+              c.conta_id,
+              c.template_name,
+              c.status,
+              c.total_msgs, c.enviadas, c.falharam,
+              c.criado_em,
+              MIN(l.consumido_por)                       AS disparado_por,
+              COUNT(*)::INT                              AS leads_do_lote
+         FROM chat_bases_leads l
+    LEFT JOIN chat_disparos c ON c.codigo = l.campanha_codigo
+        WHERE l.base_id = $1 AND l.campanha_codigo IS NOT NULL
+     GROUP BY l.campanha_codigo, c.nome, c.conta_id, c.template_name, c.status,
+              c.total_msgs, c.enviadas, c.falharam, c.criado_em
+     ORDER BY c.criado_em DESC NULLS LAST
+        LIMIT 100`,
+      [base_id]
+    );
+    return { ok: true, disparos: r.rows };
+  });
+
+  // POST /webhook/chat-base-resetar-consumidos
+  //   body: { base_id, usuario? } → libera TODOS os consumidos (admin)
+  //   ou {base_id, campanha_codigo} → libera só os de uma campanha
+  fastify.post('/webhook/chat-base-resetar-consumidos', async (req, reply) => {
+    if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
+    await ensureSchema();
+    const b = req.body || {};
+    const base_id = Number(b.base_id);
+    if (!base_id) return reply.code(400).send({ ok: false, erro: 'base_id obrigatorio' });
+    const campanha = String(b.campanha_codigo || '').trim();
+    let r;
+    if (campanha) {
+      r = await query(
+        `UPDATE chat_bases_leads
+            SET consumido_em=NULL, consumido_por=NULL, campanha_codigo=NULL
+          WHERE base_id=$1 AND campanha_codigo=$2
+       RETURNING id`,
+        [base_id, campanha]
+      );
+    } else {
+      r = await query(
+        `UPDATE chat_bases_leads
+            SET consumido_em=NULL, consumido_por=NULL, campanha_codigo=NULL
+          WHERE base_id=$1 AND consumido_em IS NOT NULL
+       RETURNING id`,
+        [base_id]
+      );
+    }
+    return { ok: true, liberados: r.rowCount };
+  });
+
+  // POST /webhook/chat-base-leads-remover — tira leads específicos da base
+  fastify.post('/webhook/chat-base-leads-remover', async (req, reply) => {
+    if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
+    await ensureSchema();
+    const b = req.body || {};
+    const base_id = Number(b.base_id);
+    const ids = Array.isArray(b.ids) ? b.ids.map(Number).filter(Boolean) : [];
+    if (!base_id || !ids.length) return reply.code(400).send({ ok: false, erro: 'base_id e ids obrigatorios' });
+    const r = await query(
+      `DELETE FROM chat_bases_leads WHERE base_id=$1 AND id = ANY($2::bigint[]) RETURNING id`,
+      [base_id, ids]
+    );
+    return { ok: true, removidos: r.rowCount };
+  });
+}

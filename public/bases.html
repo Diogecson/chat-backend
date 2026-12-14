@@ -1,0 +1,935 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<script>
+(function(){
+  // Qualquer usuário logado pode usar; disparo real respeita conta_id dele.
+  if(!localStorage.getItem('chat_usuario')){
+    location.href='login.html?next=bases.html';
+  }
+})();
+</script>
+<meta charset="UTF-8">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%237c3aed'/><text x='16' y='22' text-anchor='middle' fill='white' font-family='Arial,sans-serif' font-size='15' font-weight='bold'>UF</text></svg>">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UniFECAF · Bases de Leads</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
+<style>
+:root{--blue:#002855;--blue-700:#013a78;--orange:#ff6b00;--meta:#1877f2;
+  --ink:#0f1b2d;--muted:#7b8aa0;--line:#e6ebf2;--bg:#eef2f7;--card:#fff;
+  --err:#dc2626;--ok:#16a34a;--warn:#f59e0b;
+  --radius:14px;--shadow-sm:0 2px 10px rgba(7,28,60,.05)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;color:var(--ink);min-height:100vh}
+.header{background:linear-gradient(100deg,var(--blue),var(--blue-700));color:#fff;padding:16px 26px;display:flex;justify-content:space-between;align-items:center;box-shadow:0 6px 24px rgba(0,40,85,.28)}
+.brand{display:flex;align-items:center;gap:12px}
+.brand-mark{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,var(--orange),#ff9347);font-weight:800;font-size:18px;box-shadow:0 6px 16px rgba(255,107,0,.45)}
+.brand-title{font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.15rem;line-height:1}
+.brand-sub{font-size:.7rem;letter-spacing:2.5px;text-transform:uppercase;opacity:.7;font-weight:600}
+.header-actions{display:flex;gap:8px;align-items:center}
+.btn-nav{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);color:#fff;padding:9px 14px;border-radius:12px;font-weight:600;font-size:.82rem;text-decoration:none;transition:.2s;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.btn-nav:hover{background:rgba(255,255,255,.22);color:#fff}
+.user-badge{background:rgba(255,255,255,.1);padding:6px 10px;border-radius:10px;font-size:.78rem;display:flex;gap:6px;align-items:center}
+
+.wrap{max-width:1400px;margin:22px auto;padding:0 22px 40px}
+.layout{display:grid;grid-template-columns:320px 1fr;gap:18px}
+@media (max-width:980px){ .layout{grid-template-columns:1fr} }
+
+.card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow-sm);border:1px solid var(--line);overflow:hidden}
+.card-head{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;background:#fbfcfe;flex-wrap:wrap;gap:10px}
+.card-title{font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;color:var(--blue);font-size:.95rem;margin:0;display:flex;align-items:center;gap:8px}
+.card-body{padding:16px}
+
+.label{display:block;font-size:.72rem;letter-spacing:.6px;color:var(--muted);font-weight:700;text-transform:uppercase;margin-bottom:6px}
+.field{margin-bottom:12px}
+.input,.select,.textarea{width:100%;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fff;font-family:inherit;font-size:.88rem;color:var(--ink);outline:none;transition:.15s}
+.input:focus,.select:focus,.textarea:focus{border-color:var(--meta);box-shadow:0 0 0 3px rgba(24,119,242,.12)}
+.textarea{min-height:110px;font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-size:.82rem;line-height:1.5;resize:vertical}
+
+.btn{border:none;padding:10px 16px;border-radius:10px;font-weight:700;font-size:.85rem;cursor:pointer;transition:.15s;display:inline-flex;align-items:center;gap:6px;text-decoration:none;justify-content:center}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn-primary{background:linear-gradient(135deg,var(--meta),#0e5fc7);color:#fff;box-shadow:0 6px 14px rgba(24,119,242,.32)}
+.btn-primary:hover:not(:disabled){transform:translateY(-1px)}
+.btn-secondary{background:#f0f2f7;color:var(--ink)}
+.btn-danger{background:#fce8e8;color:var(--err)}
+.btn-ghost{background:transparent;border:1.5px solid var(--line);color:var(--ink)}
+.btn-ghost:hover:not(:disabled){background:#fbfcfe}
+.btn-sm{padding:6px 10px;font-size:.72rem}
+.btn-block{width:100%}
+
+/* Lista de bases (sidebar esquerda) */
+.base-list{max-height:65vh;overflow-y:auto;padding:4px}
+.base-item{padding:12px 14px;border:1.5px solid transparent;border-radius:10px;cursor:pointer;margin-bottom:6px;transition:.15s;background:#fbfcfe}
+.base-item:hover{background:#f0f6ff;border-color:#d4e2f5}
+.base-item.active{background:#eff6ff;border-color:var(--meta);box-shadow:0 0 0 1px var(--meta)}
+.base-item-name{font-weight:700;font-size:.92rem;color:var(--ink);margin-bottom:4px;display:flex;align-items:center;gap:6px}
+.base-item-stats{display:flex;gap:8px;font-size:.7rem;color:var(--muted);flex-wrap:wrap}
+.base-item-stats b{color:var(--ink)}
+.base-item-stats .disp{color:var(--ok);font-weight:700}
+.base-item-stats .cons{color:var(--muted)}
+
+.tag-chip{display:inline-flex;align-items:center;gap:4px;background:#e0e7ff;color:#3730a3;padding:2px 8px;border-radius:12px;font-size:.68rem;font-weight:700}
+
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:.66rem;font-weight:800;padding:3px 9px;border-radius:20px;text-transform:uppercase;letter-spacing:.4px}
+.pill.em_andamento{background:#fef3c7;color:#92400e}
+.pill.concluido{background:#e6f9ee;color:var(--ok)}
+.pill.cancelado{background:#fce8e8;color:var(--err)}
+.pill.agendado{background:#dbeafe;color:#1e40af}
+.pill.pausado{background:#e0e7ff;color:#3730a3}
+
+.tbl{width:100%;border-collapse:collapse}
+.tbl th{padding:8px 12px;font-size:.62rem;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);font-weight:700;text-align:left;background:#fbfcfe;border-bottom:1.5px solid var(--line)}
+.tbl td{padding:9px 12px;border-bottom:1px solid #f0f3f8;font-size:.82rem;vertical-align:middle}
+
+.helper{font-size:.75rem;color:var(--muted);margin-top:4px;line-height:1.4}
+.empty{padding:38px 20px;text-align:center;color:var(--muted)}
+.empty i{font-size:2.4rem;display:block;margin-bottom:8px;opacity:.5}
+
+.chat-toasts-stack{position:fixed;top:14px;right:14px;z-index:9999;display:flex;flex-direction:column;gap:8px}
+.chat-toast{background:#fff;border-radius:10px;padding:10px 14px;box-shadow:0 8px 24px rgba(0,0,0,.15);
+  font-size:.85rem;border-left:4px solid var(--ok);min-width:240px;color:#111}
+.chat-toast.err{border-left-color:var(--err)}
+.chat-toast.warn{border-left-color:var(--warn)}
+
+.tabs{display:flex;gap:6px;padding:4px;background:#f0f2f7;border-radius:10px;margin-bottom:14px}
+.tab{flex:1;padding:8px 10px;background:transparent;border:none;border-radius:8px;font-weight:700;font-size:.82rem;color:var(--muted);cursor:pointer;transition:.15s}
+.tab.active{background:#fff;color:var(--meta);box-shadow:0 2px 6px rgba(7,28,60,.08)}
+
+.preview{background:#f8fafc;border:1px dashed var(--line);border-radius:10px;padding:12px;font-size:.82rem;color:var(--ink);white-space:pre-wrap;line-height:1.5;max-height:160px;overflow-y:auto}
+.preview .var{background:#fef3c7;padding:1px 5px;border-radius:4px;font-weight:600}
+
+/* Modal */
+.modal-bg{display:none;position:fixed;inset:0;background:rgba(7,28,60,.55);z-index:9000;align-items:center;justify-content:center;padding:20px}
+.modal-bg.show{display:flex}
+.modal{background:#fff;border-radius:14px;max-width:640px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.modal-head{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.modal-head h3{margin:0;font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;color:var(--blue);font-size:1.02rem}
+.modal-body{padding:16px 18px}
+.modal-foot{padding:14px 18px;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:flex-end;background:#fbfcfe;border-radius:0 0 14px 14px}
+
+/* Slider customizado pra quantidade */
+.qtd-row{display:grid;grid-template-columns:1fr 100px;gap:12px;align-items:center}
+.qtd-slider{width:100%}
+.qtd-input{text-align:center;font-weight:800;font-size:1.1rem}
+
+.badge-info{background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;padding:8px 12px;border-radius:8px;font-size:.78rem;line-height:1.45;display:flex;gap:8px;align-items:flex-start}
+.badge-info i{margin-top:2px;color:var(--meta)}
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div class="brand">
+    <div class="brand-mark">UF</div>
+    <div>
+      <div class="brand-title">Bases de Leads</div>
+      <div class="brand-sub">DISPAROS FECHADOS</div>
+    </div>
+  </div>
+  <div class="header-actions">
+    <div class="user-badge"><i class="bi bi-person-circle"></i> <span id="userLabel">—</span></div>
+    <a href="chat.html" class="btn-nav"><i class="bi bi-chat-dots"></i> Chat</a>
+    <a href="disparos.html" class="btn-nav"><i class="bi bi-megaphone-fill"></i> Disparos abertos</a>
+    <a href="#" onclick="sair();return false" class="btn-nav"><i class="bi bi-box-arrow-right"></i> Sair</a>
+  </div>
+</header>
+
+<div class="wrap">
+<div class="layout">
+
+  <!-- SIDEBAR: lista de bases -->
+  <div class="card">
+    <div class="card-head">
+      <h3 class="card-title"><i class="bi bi-collection-fill"></i> Minhas bases</h3>
+      <button class="btn btn-primary btn-sm" onclick="abrirModalBase()"><i class="bi bi-plus-lg"></i> Nova</button>
+    </div>
+    <div class="card-body" style="padding:8px">
+      <div class="base-list" id="baseList"><div class="empty"><i class="bi bi-hourglass-split"></i>Carregando...</div></div>
+    </div>
+  </div>
+
+  <!-- MAIN: painel da base selecionada -->
+  <div>
+    <!-- Cabeçalho da base -->
+    <div class="card" id="baseHead" style="margin-bottom:14px;display:none">
+      <div class="card-body" style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap">
+        <div>
+          <h2 style="margin:0 0 4px;font-family:'Plus Jakarta Sans',sans-serif;color:var(--blue);font-size:1.3rem" id="baseTituloNome">—</h2>
+          <div id="baseDescricao" style="color:var(--muted);font-size:.86rem;max-width:620px"></div>
+          <div style="margin-top:8px;display:flex;gap:14px;flex-wrap:wrap">
+            <span class="tag-chip" id="statTotal"><i class="bi bi-list-ol"></i> <span>0</span> total</span>
+            <span class="tag-chip" style="background:#dcfce7;color:#166534" id="statDisp"><i class="bi bi-lightning-charge-fill"></i> <span>0</span> disponíveis</span>
+            <span class="tag-chip" style="background:#f0f2f7;color:#7b8aa0" id="statCons"><i class="bi bi-check-circle"></i> <span>0</span> já disparados</span>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-ghost btn-sm" onclick="abrirModalBase(baseSel)"><i class="bi bi-pencil"></i> Editar</button>
+          <button class="btn btn-ghost btn-sm" onclick="resetarConsumidos()" title="Libera leads marcados como disparados pra disparar de novo"><i class="bi bi-arrow-counterclockwise"></i> Resetar</button>
+          <button class="btn btn-danger btn-sm" onclick="excluirBase()"><i class="bi bi-trash"></i> Excluir</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tabs: Disparar / Leads / Templates / Histórico -->
+    <div class="card" id="mainPanel" style="display:none">
+      <div class="card-body">
+        <div class="tabs">
+          <button class="tab active" data-tab="disparar" onclick="irTab('disparar')"><i class="bi bi-send-fill"></i> Disparar</button>
+          <button class="tab" data-tab="leads" onclick="irTab('leads')"><i class="bi bi-people-fill"></i> Leads</button>
+          <button class="tab" data-tab="templates" onclick="irTab('templates')"><i class="bi bi-file-earmark-text"></i> Templates</button>
+          <button class="tab" data-tab="historico" onclick="irTab('historico')"><i class="bi bi-clock-history"></i> Histórico</button>
+        </div>
+
+        <!-- TAB: DISPARAR -->
+        <div id="tab-disparar">
+          <div class="badge-info" style="margin-bottom:14px">
+            <i class="bi bi-shield-check"></i>
+            <div>
+              <b>Modo fechado:</b> o consultor que disparar fica como dono da conversa. Quando o lead responder, cai direto pra você — ninguém mais disputa.
+              Limite de <b>1.000 leads por disparo</b>.
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="label">Conta remetente (Meta oficial)</label>
+            <select class="select" id="dsConta" onchange="dsRefreshTpls()"><option value="">— carregando —</option></select>
+          </div>
+
+          <div class="field">
+            <label class="label">Template aprovado</label>
+            <select class="select" id="dsTpl" onchange="dsRenderPreview()"><option value="">— selecione uma conta primeiro —</option></select>
+            <div class="helper">Só templates com status <b>APPROVED</b> aparecem aqui. Para criar um novo, vá na aba <b>Templates</b>.</div>
+          </div>
+
+          <div class="field" id="dsVarsWrap" style="display:none">
+            <label class="label">Variáveis do template</label>
+            <div id="dsVars"></div>
+            <div class="helper">Use <span class="var" style="background:#fef3c7;padding:1px 5px;border-radius:4px;font-weight:600">{nome}</span> pra substituir pelo nome do lead.</div>
+          </div>
+
+          <div class="field">
+            <label class="label">Preview</label>
+            <div class="preview" id="dsPreview">Selecione um template.</div>
+          </div>
+
+          <div class="field">
+            <label class="label">Quantos leads disparar? <span style="color:var(--meta);font-weight:800" id="dsQtdEco"></span></label>
+            <div class="qtd-row">
+              <input type="range" class="qtd-slider" id="dsQtdSlider" min="1" max="1000" value="50" oninput="dsSyncQtd('slider')">
+              <input type="number" class="input qtd-input" id="dsQtdInput" min="1" max="1000" value="50" oninput="dsSyncQtd('input')">
+            </div>
+            <div class="helper">
+              Pega os <b>primeiros N leads disponíveis</b> da base (FIFO). Os que você dispara agora só saem na próxima vez quando a base for resetada.
+              <span id="dsLimiteMsg" style="color:var(--warn);font-weight:700;display:none;margin-left:6px">⚠️ Só há N leads disponíveis</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none;padding:10px 12px;background:#f5f8fd;border:1px solid #dae4f2;border-radius:8px">
+              <input type="checkbox" id="dsPularExist" checked style="width:18px;height:18px;cursor:pointer">
+              <div>
+                <div style="font-weight:600;font-size:.88rem">Pular quem já tem chat</div>
+                <div style="font-size:.73rem;color:var(--muted)">Telefones que já receberam mensagem nessa conta são ignorados.</div>
+              </div>
+            </label>
+          </div>
+
+          <button class="btn btn-primary btn-block" id="btnDisparar" onclick="dispararBase()" style="font-size:.95rem;padding:14px">
+            <i class="bi bi-send-fill"></i> <span id="btnDispararLabel">Disparar agora</span>
+          </button>
+          <div id="dsResultado" style="margin-top:12px"></div>
+        </div>
+
+        <!-- TAB: LEADS -->
+        <div id="tab-leads" style="display:none">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;align-items:center;justify-content:space-between">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-primary btn-sm" onclick="abrirModalUpload()"><i class="bi bi-upload"></i> Adicionar leads</button>
+              <select class="select" id="leadsEstado" onchange="carregarLeads()" style="width:auto;padding:7px 10px;font-size:.82rem">
+                <option value="todos">Todos</option>
+                <option value="disponivel">Disponíveis</option>
+                <option value="consumido">Já disparados</option>
+              </select>
+            </div>
+            <div style="color:var(--muted);font-size:.78rem" id="leadsInfo"></div>
+          </div>
+          <div id="leadsTblWrap" style="max-height:60vh;overflow:auto">
+            <div class="empty"><i class="bi bi-hourglass-split"></i>Carregando...</div>
+          </div>
+        </div>
+
+        <!-- TAB: TEMPLATES -->
+        <div id="tab-templates" style="display:none">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:10px">
+            <div>
+              <div style="font-weight:700;font-size:.95rem">Templates HSM aprovados</div>
+              <div style="color:var(--muted);font-size:.78rem">Templates ficam disponíveis pra toda a conta Meta.</div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <select class="select" id="tplConta" onchange="carregarTemplates()" style="width:auto;padding:7px 10px;font-size:.82rem"></select>
+              <button class="btn btn-primary btn-sm" onclick="abrirModalTemplate()"><i class="bi bi-plus-lg"></i> Novo template</button>
+            </div>
+          </div>
+          <div id="tplList"><div class="empty"><i class="bi bi-hourglass-split"></i>Carregando...</div></div>
+        </div>
+
+        <!-- TAB: HISTÓRICO -->
+        <div id="tab-historico" style="display:none">
+          <div id="histList"><div class="empty"><i class="bi bi-hourglass-split"></i>Carregando...</div></div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Estado vazio: nenhuma base selecionada -->
+    <div class="card" id="emptyState">
+      <div class="empty">
+        <i class="bi bi-collection"></i>
+        <div style="font-weight:700;font-size:1.05rem;color:var(--ink);margin-bottom:6px">Nenhuma base selecionada</div>
+        <div>Crie uma base clicando em <b>Nova</b>, ou selecione uma existente na lista à esquerda.</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</div>
+
+<!-- Toast stack -->
+<div class="chat-toasts-stack" id="toastStack"></div>
+
+<!-- MODAL: nova/editar base -->
+<div class="modal-bg" id="modalBase">
+  <div class="modal">
+    <div class="modal-head"><h3 id="modalBaseTitle">Nova base</h3><button class="btn btn-ghost btn-sm" onclick="fecharModal('modalBase')"><i class="bi bi-x-lg"></i></button></div>
+    <div class="modal-body">
+      <input type="hidden" id="mbId">
+      <div class="field">
+        <label class="label">Nome da base</label>
+        <input class="input" id="mbNome" placeholder="Ex: Leads EAD Setembro" maxlength="120">
+      </div>
+      <div class="field">
+        <label class="label">Descrição (opcional)</label>
+        <input class="input" id="mbDescricao" placeholder="Origem, segmento, nota mental..." maxlength="500">
+      </div>
+      <div class="field">
+        <label class="label">Conta Meta (opcional — restringe disparo a essa conta)</label>
+        <select class="select" id="mbConta"><option value="">— Qualquer conta —</option></select>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" onclick="fecharModal('modalBase')">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarBase()"><i class="bi bi-check-lg"></i> Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: upload leads -->
+<div class="modal-bg" id="modalUpload">
+  <div class="modal">
+    <div class="modal-head"><h3>Adicionar leads à base</h3><button class="btn btn-ghost btn-sm" onclick="fecharModal('modalUpload')"><i class="bi bi-x-lg"></i></button></div>
+    <div class="modal-body">
+      <div class="badge-info" style="margin-bottom:12px">
+        <i class="bi bi-info-circle"></i>
+        <div>Cole uma lista no formato <code>telefone,nome</code> (um por linha). Também aceita <code>nome;telefone</code>, só telefone ou TAB. Duplicados dentro da base são ignorados.</div>
+      </div>
+      <div class="field">
+        <label class="label">Leads (um por linha)</label>
+        <textarea class="textarea" id="upTexto" style="min-height:280px" placeholder="5511999999999,João Silva
+5511988887777,Maria
+5511977776666"></textarea>
+      </div>
+      <div id="upInfo" style="font-size:.78rem;color:var(--muted)"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" onclick="fecharModal('modalUpload')">Cancelar</button>
+      <button class="btn btn-primary" onclick="enviarUpload()"><i class="bi bi-upload"></i> Enviar</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: criar template -->
+<div class="modal-bg" id="modalTpl">
+  <div class="modal">
+    <div class="modal-head"><h3>Novo template HSM</h3><button class="btn btn-ghost btn-sm" onclick="fecharModal('modalTpl')"><i class="bi bi-x-lg"></i></button></div>
+    <div class="modal-body">
+      <div class="badge-info" style="margin-bottom:12px">
+        <i class="bi bi-info-circle"></i>
+        <div>Depois de criar, o template entra em revisão na Meta e só pode ser usado depois de aprovado (APPROVED).</div>
+      </div>
+      <div class="field">
+        <label class="label">Conta Meta</label>
+        <select class="select" id="mtpConta"></select>
+      </div>
+      <div class="field">
+        <label class="label">Nome interno (sem espaços, só letras/números/underscore)</label>
+        <input class="input" id="mtpNome" placeholder="Ex: reengajamento_setembro_2026" maxlength="80">
+      </div>
+      <div class="field">
+        <label class="label">Categoria</label>
+        <select class="select" id="mtpCategoria">
+          <option value="MARKETING">MARKETING</option>
+          <option value="UTILITY">UTILITY</option>
+          <option value="AUTHENTICATION">AUTHENTICATION</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="label">Idioma</label>
+        <select class="select" id="mtpLang">
+          <option value="pt_BR">pt_BR</option>
+          <option value="en_US">en_US</option>
+          <option value="es_ES">es_ES</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="label">Corpo da mensagem</label>
+        <textarea class="textarea" id="mtpBody" style="min-height:160px" placeholder="Oi {{1}}, tudo bem? Aqui é da UniFECAF..."></textarea>
+        <div class="helper">Use <code>{{1}}</code>, <code>{{2}}</code> pra variáveis.</div>
+      </div>
+      <div class="field">
+        <label class="label">Rodapé (opcional)</label>
+        <input class="input" id="mtpFooter" placeholder="Para parar de receber, responda PARAR" maxlength="60">
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" onclick="fecharModal('modalTpl')">Cancelar</button>
+      <button class="btn btn-primary" onclick="criarTemplate()"><i class="bi bi-check-lg"></i> Criar</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ===================================================================
+// Config / sessão
+// ===================================================================
+const USUARIO = (localStorage.getItem('chat_usuario')||'').toLowerCase();
+const PAPEL = (localStorage.getItem('chat_papel')||'').toUpperCase();
+const CONTAS_PERMITIDAS = localStorage.getItem('chat_contas_permitidas')||'__all__';
+const BASE = '/webhook';
+document.getElementById('userLabel').textContent = USUARIO || '—';
+function sair(){ localStorage.removeItem('chat_usuario'); localStorage.removeItem('chat_papel'); location.href='login.html'; }
+
+function toast(msg, tipo='ok'){
+  const el = document.createElement('div');
+  el.className = 'chat-toast '+(tipo==='err'?'err':(tipo==='warn'?'warn':''));
+  el.innerHTML = msg;
+  document.getElementById('toastStack').appendChild(el);
+  setTimeout(() => el.remove(), 4500);
+}
+
+// ===================================================================
+// Estado
+// ===================================================================
+let BASES = [];
+let BASE_SEL = null;      // objeto da base selecionada
+let CONTAS = [];          // contas Meta disponíveis
+let TEMPLATES = [];       // templates da conta escolhida
+let TPL_SEL = null;
+
+function abrirModal(id){ document.getElementById(id).classList.add('show'); }
+function fecharModal(id){ document.getElementById(id).classList.remove('show'); }
+
+// ===================================================================
+// API helper
+// ===================================================================
+async function api(path, body){
+  const url = BASE + path;
+  const opt = body
+    ? { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body||{}) }
+    : {};
+  const r = await fetch(url, opt);
+  const data = await r.json().catch(() => ({ ok:false, erro:'resposta inválida' }));
+  return data;
+}
+
+// ===================================================================
+// Carrega contas + bases ao abrir
+// ===================================================================
+async function init(){
+  await carregarContas();
+  await carregarBases();
+}
+
+async function carregarContas(){
+  try {
+    const r = await fetch('/api/contas').then(x => x.json());
+    CONTAS = (r.contas||[]).filter(c => c.tipo === 'meta');
+    const permitidas = CONTAS_PERMITIDAS;
+    if (permitidas && permitidas !== '__all__' && permitidas !== '__none__'){
+      const set = new Set(permitidas.split(',').map(s => s.trim()).filter(Boolean));
+      CONTAS = CONTAS.filter(c => set.has(c.codigo));
+    }
+    const html = ['<option value="">— escolha uma conta —</option>']
+      .concat(CONTAS.map(c => `<option value="${c.codigo}">${c.nome||c.codigo}</option>`)).join('');
+    document.getElementById('dsConta').innerHTML = html;
+    document.getElementById('tplConta').innerHTML = html;
+    document.getElementById('mtpConta').innerHTML = html;
+    document.getElementById('mbConta').innerHTML = '<option value="">— Qualquer conta —</option>' +
+      CONTAS.map(c => `<option value="${c.codigo}">${c.nome||c.codigo}</option>`).join('');
+  } catch (err){
+    toast('Falha ao carregar contas: '+err.message, 'err');
+  }
+}
+
+async function carregarBases(){
+  const r = await api('/chat-bases-list?conta_id=__all__');
+  if (!r.ok){ toast(r.erro||'falha ao listar bases', 'err'); return; }
+  BASES = r.bases||[];
+  renderListaBases();
+  if (BASE_SEL){
+    const atu = BASES.find(b => b.id === BASE_SEL.id);
+    if (atu){ BASE_SEL = atu; renderCabecalhoBase(); }
+  }
+}
+
+function renderListaBases(){
+  const cont = document.getElementById('baseList');
+  if (!BASES.length){
+    cont.innerHTML = '<div class="empty"><i class="bi bi-collection"></i>Nenhuma base ainda. Clique em <b>Nova</b>.</div>';
+    return;
+  }
+  cont.innerHTML = BASES.map(b => `
+    <div class="base-item ${BASE_SEL && BASE_SEL.id===b.id?'active':''}" onclick="selecionarBase(${b.id})">
+      <div class="base-item-name"><i class="bi bi-database-fill" style="color:var(--meta)"></i> ${escHtml(b.nome)}</div>
+      ${b.descricao ? `<div style="font-size:.76rem;color:var(--muted);margin:2px 0 6px">${escHtml(b.descricao)}</div>` : ''}
+      <div class="base-item-stats">
+        <span><b>${b.total}</b> total</span>
+        <span class="disp">${b.disponiveis} disp.</span>
+        <span class="cons">${b.consumidos} enviados</span>
+      </div>
+    </div>
+  `).join('');
+}
+
+function escHtml(s){
+  return String(s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+}
+
+function selecionarBase(id){
+  BASE_SEL = BASES.find(b => b.id === id);
+  if (!BASE_SEL) return;
+  renderListaBases();
+  renderCabecalhoBase();
+  document.getElementById('emptyState').style.display = 'none';
+  document.getElementById('baseHead').style.display = '';
+  document.getElementById('mainPanel').style.display = '';
+  // Seleciona conta da base por default
+  if (BASE_SEL.conta_id){
+    document.getElementById('dsConta').value = BASE_SEL.conta_id;
+    document.getElementById('tplConta').value = BASE_SEL.conta_id;
+    dsRefreshTpls();
+  }
+  carregarTemplates();
+  irTab('disparar');
+}
+
+function renderCabecalhoBase(){
+  if (!BASE_SEL) return;
+  document.getElementById('baseTituloNome').textContent = BASE_SEL.nome;
+  document.getElementById('baseDescricao').textContent = BASE_SEL.descricao || '';
+  document.getElementById('statTotal').querySelector('span').textContent = BASE_SEL.total;
+  document.getElementById('statDisp').querySelector('span').textContent = BASE_SEL.disponiveis;
+  document.getElementById('statCons').querySelector('span').textContent = BASE_SEL.consumidos;
+  // Ajusta slider ao máximo disponível
+  const max = Math.min(BASE_SEL.disponiveis||0, 1000);
+  const sl = document.getElementById('dsQtdSlider');
+  const inp = document.getElementById('dsQtdInput');
+  sl.max = Math.max(1, max);
+  if (parseInt(inp.value||'0') > max) inp.value = Math.max(1, max);
+  if (parseInt(sl.value||'0') > max) sl.value = Math.max(1, max);
+  dsSyncQtd('input');
+  const avisoEl = document.getElementById('dsLimiteMsg');
+  if (max < 1000 && max > 0){
+    avisoEl.textContent = `⚠️ Só há ${max} disponíveis nessa base`;
+    avisoEl.style.display = '';
+  } else if (max === 0){
+    avisoEl.textContent = `⚠️ Base sem leads disponíveis — adicione ou resete`;
+    avisoEl.style.display = '';
+  } else {
+    avisoEl.style.display = 'none';
+  }
+}
+
+// ===================================================================
+// Tabs
+// ===================================================================
+function irTab(tab){
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab===tab));
+  ['disparar','leads','templates','historico'].forEach(k => {
+    document.getElementById('tab-'+k).style.display = (k===tab ? '' : 'none');
+  });
+  if (tab==='leads') carregarLeads();
+  if (tab==='templates') carregarTemplates();
+  if (tab==='historico') carregarHistorico();
+}
+
+// ===================================================================
+// Modal: nova/editar base
+// ===================================================================
+function abrirModalBase(base){
+  document.getElementById('mbId').value = base ? base.id : '';
+  document.getElementById('mbNome').value = base ? base.nome : '';
+  document.getElementById('mbDescricao').value = base ? (base.descricao||'') : '';
+  document.getElementById('mbConta').value = base ? (base.conta_id||'') : '';
+  document.getElementById('modalBaseTitle').textContent = base ? 'Editar base' : 'Nova base';
+  abrirModal('modalBase');
+  setTimeout(() => document.getElementById('mbNome').focus(), 100);
+}
+
+async function salvarBase(){
+  const id = document.getElementById('mbId').value || null;
+  const nome = document.getElementById('mbNome').value.trim();
+  const descricao = document.getElementById('mbDescricao').value.trim();
+  const conta_id = document.getElementById('mbConta').value || null;
+  if (!nome){ toast('Nome é obrigatório', 'err'); return; }
+  const r = await api('/chat-base-save', { id, nome, descricao, conta_id, usuario: USUARIO });
+  if (!r.ok){ toast(r.erro||'falha ao salvar', 'err'); return; }
+  toast(id ? 'Base atualizada' : 'Base criada');
+  fecharModal('modalBase');
+  await carregarBases();
+  if (!id) selecionarBase(r.base.id);
+}
+
+async function excluirBase(){
+  if (!BASE_SEL) return;
+  if (!confirm(`Excluir a base "${BASE_SEL.nome}" e TODOS os leads dela? (não afeta os disparos já feitos)`)) return;
+  const r = await api('/chat-base-delete', { id: BASE_SEL.id });
+  if (!r.ok){ toast(r.erro||'falha', 'err'); return; }
+  toast('Base excluída');
+  BASE_SEL = null;
+  document.getElementById('emptyState').style.display = '';
+  document.getElementById('baseHead').style.display = 'none';
+  document.getElementById('mainPanel').style.display = 'none';
+  await carregarBases();
+}
+
+async function resetarConsumidos(){
+  if (!BASE_SEL) return;
+  if (!confirm(`Resetar ${BASE_SEL.consumidos} leads já disparados dessa base? Eles voltam pra fila e podem ser disparados de novo.`)) return;
+  const r = await api('/chat-base-resetar-consumidos', { base_id: BASE_SEL.id });
+  if (!r.ok){ toast(r.erro||'falha', 'err'); return; }
+  toast(`${r.liberados} leads liberados`);
+  await carregarBases();
+}
+
+// ===================================================================
+// Modal: upload leads
+// ===================================================================
+function abrirModalUpload(){
+  if (!BASE_SEL){ toast('Selecione uma base primeiro', 'err'); return; }
+  document.getElementById('upTexto').value = '';
+  document.getElementById('upInfo').textContent = '';
+  abrirModal('modalUpload');
+  setTimeout(() => document.getElementById('upTexto').focus(), 100);
+}
+
+async function enviarUpload(){
+  const texto = document.getElementById('upTexto').value;
+  if (!texto.trim()){ toast('Cole pelo menos 1 lead', 'err'); return; }
+  const r = await api('/chat-base-upload', { base_id: BASE_SEL.id, texto, usuario: USUARIO });
+  if (!r.ok){ toast(r.erro||'falha', 'err'); return; }
+  const info = `✅ ${r.adicionados} adicionados · ${r.duplicados_ignorados} duplicados · ${r.invalidos} inválidos`;
+  document.getElementById('upInfo').textContent = info;
+  toast(info);
+  fecharModal('modalUpload');
+  await carregarBases();
+  carregarLeads();
+}
+
+// ===================================================================
+// Tab: Leads
+// ===================================================================
+async function carregarLeads(){
+  if (!BASE_SEL) return;
+  const estado = document.getElementById('leadsEstado').value;
+  const wrap = document.getElementById('leadsTblWrap');
+  wrap.innerHTML = '<div class="empty"><i class="bi bi-hourglass-split"></i>Carregando...</div>';
+  const r = await fetch(`${BASE}/chat-base-leads?base_id=${BASE_SEL.id}&estado=${estado}&limit=500`).then(x => x.json());
+  if (!r.ok){ wrap.innerHTML = '<div class="empty"><i class="bi bi-exclamation-triangle"></i>'+escHtml(r.erro||'falha')+'</div>'; return; }
+  const leads = r.leads||[];
+  document.getElementById('leadsInfo').textContent = `${leads.length} lead(s) na visão`;
+  if (!leads.length){
+    wrap.innerHTML = '<div class="empty"><i class="bi bi-inbox"></i>Nenhum lead nessa visão</div>';
+    return;
+  }
+  wrap.innerHTML = `
+    <table class="tbl">
+      <thead><tr>
+        <th style="width:30px"><input type="checkbox" onchange="leadToggleAll(this)"></th>
+        <th>Telefone</th><th>Nome</th><th>Status</th><th>Disparado por</th><th>Campanha</th><th>Adicionado</th>
+      </tr></thead>
+      <tbody>
+        ${leads.map(l => `
+          <tr>
+            <td><input type="checkbox" class="lead-chk" value="${l.id}"></td>
+            <td style="font-family:monospace">${escHtml(l.telefone)}</td>
+            <td>${escHtml(l.nome||'')}</td>
+            <td>${l.consumido_em
+                ? '<span class="pill concluido">enviado</span>'
+                : '<span class="pill agendado">disponível</span>'}</td>
+            <td>${escHtml(l.consumido_por||'—')}</td>
+            <td style="font-family:monospace;font-size:.72rem;color:var(--muted)">${escHtml(l.campanha_codigo||'—')}</td>
+            <td style="font-size:.74rem;color:var(--muted)">${l.criado_em ? new Date(l.criado_em).toLocaleString('pt-BR') : ''}</td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+    <div style="padding:10px 4px;display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn btn-danger btn-sm" onclick="removerLeadsSelecionados()"><i class="bi bi-trash"></i> Remover selecionados</button>
+    </div>
+  `;
+}
+
+function leadToggleAll(chk){
+  document.querySelectorAll('.lead-chk').forEach(c => c.checked = chk.checked);
+}
+
+async function removerLeadsSelecionados(){
+  const ids = Array.from(document.querySelectorAll('.lead-chk:checked')).map(c => parseInt(c.value));
+  if (!ids.length){ toast('Nada selecionado', 'warn'); return; }
+  if (!confirm(`Remover ${ids.length} lead(s) da base?`)) return;
+  const r = await api('/chat-base-leads-remover', { base_id: BASE_SEL.id, ids });
+  if (!r.ok){ toast(r.erro||'falha', 'err'); return; }
+  toast(`${r.removidos} removidos`);
+  await carregarBases();
+  carregarLeads();
+}
+
+// ===================================================================
+// Tab: Templates
+// ===================================================================
+function dsRefreshTpls(){
+  const conta = document.getElementById('dsConta').value;
+  if (!conta){ document.getElementById('dsTpl').innerHTML = '<option value="">— selecione uma conta primeiro —</option>'; return; }
+  // Sincroniza o seletor da aba Templates também
+  document.getElementById('tplConta').value = conta;
+  carregarTemplatesSilencio(conta).then(() => {
+    const aprovados = TEMPLATES.filter(t => (t.status||'').toUpperCase() === 'APPROVED');
+    const html = ['<option value="">— selecione um template —</option>']
+      .concat(aprovados.map(t => `<option value="${escHtml(t.name)}" data-body="${escHtml(bodyOf(t))}">${escHtml(t.name)}</option>`))
+      .join('');
+    document.getElementById('dsTpl').innerHTML = html;
+    dsRenderPreview();
+  });
+}
+
+async function carregarTemplatesSilencio(conta){
+  const r = await fetch(`${BASE}/chat-templates?conta_id=${encodeURIComponent(conta)}`).then(x => x.json());
+  TEMPLATES = r.ok ? (r.templates||[]) : [];
+}
+
+function bodyOf(t){
+  const c = (t.components||[]).find(x => (x.type||'').toUpperCase()==='BODY');
+  return c ? (c.text||'') : '';
+}
+
+function dsRenderPreview(){
+  const sel = document.getElementById('dsTpl');
+  const opt = sel.options[sel.selectedIndex];
+  let body = opt ? (opt.dataset.body||'') : '';
+  if (!body){ document.getElementById('dsPreview').textContent = '— selecione um template —'; document.getElementById('dsVarsWrap').style.display = 'none'; return; }
+  const vars = body.match(/\{\{\d+\}\}/g) || [];
+  const uniq = Array.from(new Set(vars));
+  const wrap = document.getElementById('dsVars');
+  wrap.innerHTML = '';
+  if (uniq.length){
+    uniq.forEach(v => {
+      const num = v.match(/\d+/)[0];
+      const row = document.createElement('div');
+      row.style.cssText = 'display:grid;grid-template-columns:48px 1fr;gap:8px;margin-bottom:6px;align-items:center';
+      row.innerHTML = `<label class="label" style="margin:0">${v}</label>
+        <input class="input var-field" data-num="${num}" placeholder="texto ou {nome}" oninput="dsAtualizarPreview()">`;
+      wrap.appendChild(row);
+    });
+    document.getElementById('dsVarsWrap').style.display = '';
+  } else {
+    document.getElementById('dsVarsWrap').style.display = 'none';
+  }
+  dsAtualizarPreview();
+}
+
+function dsAtualizarPreview(){
+  const sel = document.getElementById('dsTpl');
+  const opt = sel.options[sel.selectedIndex];
+  let body = opt ? (opt.dataset.body||'') : '';
+  const campos = Array.from(document.querySelectorAll('.var-field'));
+  campos.forEach(c => {
+    const v = (c.value||'').replace(/\{nome\}/gi, '[Nome do lead]');
+    body = body.replaceAll('{{'+c.dataset.num+'}}', v ? v : '{{'+c.dataset.num+'}}');
+  });
+  document.getElementById('dsPreview').innerHTML = escHtml(body).replace(/\{\{\d+\}\}/g, m => `<span class="var">${m}</span>`);
+}
+
+function dsSyncQtd(src){
+  const sl = document.getElementById('dsQtdSlider');
+  const inp = document.getElementById('dsQtdInput');
+  let v = parseInt((src==='slider'?sl.value:inp.value)||'1')||1;
+  v = Math.max(1, Math.min(v, parseInt(sl.max)||1000));
+  sl.value = v; inp.value = v;
+  const total = BASE_SEL ? (BASE_SEL.disponiveis||0) : 0;
+  document.getElementById('dsQtdEco').textContent = total ? `(${v} de ${Math.min(total,1000)})` : '';
+}
+
+async function carregarTemplates(){
+  const conta = document.getElementById('tplConta').value;
+  const list = document.getElementById('tplList');
+  if (!conta){ list.innerHTML = '<div class="empty"><i class="bi bi-arrow-up-circle"></i>Escolha uma conta.</div>'; return; }
+  list.innerHTML = '<div class="empty"><i class="bi bi-hourglass-split"></i>Carregando...</div>';
+  await carregarTemplatesSilencio(conta);
+  if (!TEMPLATES.length){ list.innerHTML = '<div class="empty"><i class="bi bi-inbox"></i>Nenhum template nessa conta</div>'; return; }
+  list.innerHTML = `
+    <table class="tbl">
+      <thead><tr><th>Nome</th><th>Status</th><th>Categoria</th><th>Idioma</th><th>Corpo</th><th></th></tr></thead>
+      <tbody>
+        ${TEMPLATES.map(t => `
+          <tr>
+            <td style="font-weight:700">${escHtml(t.name)}</td>
+            <td>${statusPill(t.status)}</td>
+            <td style="font-size:.78rem">${escHtml(t.category||'')}</td>
+            <td style="font-size:.78rem">${escHtml(t.language||'')}</td>
+            <td style="font-size:.76rem;max-width:380px;color:var(--muted)">${escHtml(bodyOf(t)).substring(0,140)}${bodyOf(t).length>140?'…':''}</td>
+            <td><button class="btn btn-danger btn-sm" onclick="excluirTemplate('${escHtml(t.name)}')"><i class="bi bi-trash"></i></button></td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+function statusPill(s){
+  const u = (s||'').toUpperCase();
+  const cls = u==='APPROVED' ? 'concluido' : (u==='REJECTED'||u==='DISABLED' ? 'cancelado' : (u==='PAUSED' ? 'pausado' : 'em_andamento'));
+  return `<span class="pill ${cls}">${escHtml(u)}</span>`;
+}
+
+function abrirModalTemplate(){
+  const conta = document.getElementById('tplConta').value;
+  if (!conta){ toast('Escolha uma conta primeiro', 'err'); return; }
+  document.getElementById('mtpConta').value = conta;
+  document.getElementById('mtpNome').value = '';
+  document.getElementById('mtpBody').value = '';
+  document.getElementById('mtpFooter').value = '';
+  abrirModal('modalTpl');
+  setTimeout(() => document.getElementById('mtpNome').focus(), 100);
+}
+
+async function criarTemplate(){
+  const conta_id = document.getElementById('mtpConta').value;
+  const name = document.getElementById('mtpNome').value.trim();
+  const category = document.getElementById('mtpCategoria').value;
+  const language = document.getElementById('mtpLang').value;
+  const body_text = document.getElementById('mtpBody').value.trim();
+  const footer_text = document.getElementById('mtpFooter').value.trim();
+  if (!conta_id||!name||!body_text){ toast('Conta, nome e corpo são obrigatórios', 'err'); return; }
+  const r = await api('/chat-template-create', { conta_id, name, category, language, body_text, footer_text });
+  if (!r.ok){ toast(r.erro||'falha', 'err'); return; }
+  toast(`Template criado · status: ${r.status}`);
+  fecharModal('modalTpl');
+  carregarTemplates();
+}
+
+async function excluirTemplate(nome){
+  if (!confirm(`Excluir o template "${nome}" em todos os idiomas? (Meta)`)) return;
+  const conta_id = document.getElementById('tplConta').value;
+  const r = await api('/chat-template-delete', { conta_id, name: nome });
+  if (!r.ok){ toast(r.erro||'falha', 'err'); return; }
+  toast('Template excluído');
+  carregarTemplates();
+  dsRefreshTpls();
+}
+
+// ===================================================================
+// Disparar
+// ===================================================================
+async function dispararBase(){
+  if (!BASE_SEL){ toast('Selecione uma base', 'err'); return; }
+  const conta_id = document.getElementById('dsConta').value;
+  const template_name = document.getElementById('dsTpl').value;
+  if (!conta_id){ toast('Escolha uma conta', 'err'); return; }
+  if (!template_name){ toast('Escolha um template', 'err'); return; }
+  const quantidade = parseInt(document.getElementById('dsQtdInput').value)||0;
+  if (quantidade < 1){ toast('Quantidade inválida', 'err'); return; }
+  const pular_existentes = document.getElementById('dsPularExist').checked;
+
+  // Monta body do template
+  const sel = document.getElementById('dsTpl');
+  const opt = sel.options[sel.selectedIndex];
+  const template_body_text = opt ? (opt.dataset.body||'') : '';
+  const template_body_vars = Array.from(document.querySelectorAll('.var-field')).map(c => c.value||'{nome}');
+
+  const btn = document.getElementById('btnDisparar');
+  btn.disabled = true;
+  document.getElementById('btnDispararLabel').textContent = 'Disparando...';
+
+  const r = await api('/chat-base-disparar', {
+    base_id: BASE_SEL.id,
+    quantidade,
+    usuario: USUARIO,
+    conta_id,
+    template_name,
+    template_language: (opt && opt.getAttribute('data-lang')) || 'pt_BR',
+    template_body_text,
+    template_body_vars,
+    pular_existentes,
+  });
+
+  btn.disabled = false;
+  document.getElementById('btnDispararLabel').textContent = 'Disparar agora';
+
+  const res = document.getElementById('dsResultado');
+  if (!r.ok){
+    toast(r.erro||'falha', 'err');
+    res.innerHTML = `<div class="badge-info" style="border-color:#fecaca;background:#fef2f2;color:#991b1b"><i class="bi bi-exclamation-triangle"></i><div><b>Erro:</b> ${escHtml(r.erro||'falha')}</div></div>`;
+    return;
+  }
+  res.innerHTML = `
+    <div class="badge-info" style="background:#f0fdf4;border-color:#bbf7d0;color:#166534">
+      <i class="bi bi-check-circle-fill"></i>
+      <div>
+        <b>Disparo criado!</b><br>
+        ${r.quantidade_reservada} leads reservados · ${r.total_msgs||0} msgs na fila · campanha <code>${escHtml(r.campanha_codigo)}</code>
+        ${r.pulados_existentes ? `<br>${r.pulados_existentes} pulados (já tinham chat)` : ''}
+      </div>
+    </div>
+  `;
+  toast(`${r.total_msgs} disparos enfileirados`);
+  await carregarBases();
+}
+
+// ===================================================================
+// Histórico
+// ===================================================================
+async function carregarHistorico(){
+  if (!BASE_SEL) return;
+  const list = document.getElementById('histList');
+  list.innerHTML = '<div class="empty"><i class="bi bi-hourglass-split"></i>Carregando...</div>';
+  const r = await fetch(`${BASE}/chat-base-historico?base_id=${BASE_SEL.id}`).then(x => x.json());
+  if (!r.ok){ list.innerHTML = '<div class="empty"><i class="bi bi-exclamation-triangle"></i>'+escHtml(r.erro||'falha')+'</div>'; return; }
+  const disparos = r.disparos||[];
+  if (!disparos.length){ list.innerHTML = '<div class="empty"><i class="bi bi-inbox"></i>Essa base ainda não foi usada em nenhum disparo</div>'; return; }
+  list.innerHTML = `
+    <table class="tbl">
+      <thead><tr><th>Campanha</th><th>Template</th><th>Por</th><th>Qtd</th><th>Enviadas</th><th>Falhas</th><th>Status</th><th>Quando</th></tr></thead>
+      <tbody>
+        ${disparos.map(d => `
+          <tr>
+            <td style="font-family:monospace;font-size:.72rem">${escHtml((d.campanha_codigo||'').substring(0,22))}</td>
+            <td style="font-weight:700;font-size:.78rem">${escHtml(d.template_name||'—')}</td>
+            <td style="font-size:.76rem">${escHtml(d.disparado_por||'—')}</td>
+            <td style="font-weight:700">${d.leads_do_lote||0}</td>
+            <td style="color:var(--ok);font-weight:700">${d.enviadas||0}</td>
+            <td style="color:${(d.falharam||0) > 0 ? 'var(--err)' : 'var(--muted)'}">${d.falharam||0}</td>
+            <td>${statusPill(d.status||'—')}</td>
+            <td style="font-size:.74rem;color:var(--muted)">${d.criado_em ? new Date(d.criado_em).toLocaleString('pt-BR') : '—'}</td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+// ===================================================================
+init();
+</script>
+</body>
+</html>
