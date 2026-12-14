@@ -1556,6 +1556,17 @@ body,html{height:100%;margin:0;overflow:hidden;background:var(--bg);
             </div>
           </div>
         </label>
+        <label class="dm-radio">
+          <input type="radio" name="dmModo" value="grupo" onchange="dmSetModo(this.value)">
+          <div class="dm-radio-body">
+            <div class="dm-radio-title"><i class="bi bi-diagram-3-fill" style="color:#7c3aed"></i> Dividir entre membros de um grupo</div>
+            <div class="dm-radio-sub">Round-robin entre os consultores do grupo de atendimento escolhido.</div>
+            <select class="dm-select" id="dmGrupo" disabled onchange="dmGrupoAtualizarPreview()" style="margin-top:10px">
+              <option value="">Escolha o grupo…</option>
+            </select>
+            <div id="dmGrupoPreview" style="margin-top:6px;font-size:.78rem;color:#64748b;display:none"></div>
+          </div>
+        </label>
       </div>
     </div>
     <div class="dm-foot">
@@ -4198,6 +4209,40 @@ function dmSetModo(modo){
   if(buscaAt){ buscaAt.disabled = modo !== 'atendente'; if(modo !== 'atendente'){ buscaAt.value = ''; dmFiltrarAtendente(''); } }
   const area = document.getElementById('dmSelecArea');
   if(area) area.style.display = modo === 'selecionados' ? 'block' : 'none';
+  const gSel = document.getElementById('dmGrupo');
+  if(gSel){ gSel.disabled = modo !== 'grupo'; if(modo === 'grupo') dmPopularGrupos(); else gSel.value = ''; }
+  const gPrev = document.getElementById('dmGrupoPreview');
+  if(gPrev) gPrev.style.display = 'none';
+}
+
+function dmPopularGrupos(){
+  const sel = document.getElementById('dmGrupo');
+  if(!sel) return;
+  // Reusa cache já populado em carregarListaGrupos (background do init)
+  const grupos = (typeof GRUPOS_ATEND_CACHE !== 'undefined' && GRUPOS_ATEND_CACHE.length)
+    ? GRUPOS_ATEND_CACHE : [];
+  if(!grupos.length){
+    // Carrega sob demanda se ainda não veio
+    if(typeof carregarListaGrupos === 'function') carregarListaGrupos().then(dmPopularGrupos);
+    return;
+  }
+  const atual = sel.value;
+  sel.innerHTML = '<option value="">Escolha o grupo…</option>' +
+    grupos.map(g => `<option value="${g.id}" data-membros="${(g.membros||[]).length}">${(g.nome||'').replace(/</g,'&lt;')} (${(g.membros||[]).length})</option>`).join('');
+  if(atual) sel.value = atual;
+}
+
+function dmGrupoAtualizarPreview(){
+  const sel = document.getElementById('dmGrupo');
+  const prev = document.getElementById('dmGrupoPreview');
+  if(!sel || !prev) return;
+  const g = (GRUPOS_ATEND_CACHE||[]).find(x => String(x.id) === sel.value);
+  if(!g){ prev.style.display = 'none'; return; }
+  const n = (g.membros||[]).length;
+  const total = window.__DIST_SEL ? window.__DIST_SEL.size : 0;
+  const porCada = n ? Math.ceil(total / n) : 0;
+  prev.textContent = `${n} membros · ~${porCada} conversa(s) cada`;
+  prev.style.display = 'block';
 }
 
 function dmFiltrarAtendente(q){
@@ -4629,8 +4674,10 @@ async function executarDistribuicao(){
   const modo = document.querySelector('input[name="dmModo"]:checked').value;
   const atendente = modo === 'atendente' ? (document.getElementById('dmAtendente').value || '') : '';
   const atendentes = modo === 'selecionados' ? dmGetSelecionados() : [];
+  const grupo_id = modo === 'grupo' ? (document.getElementById('dmGrupo').value || '') : '';
   if(modo === 'atendente' && !atendente){ toast('Escolha um consultor', 'err'); return; }
   if(modo === 'selecionados' && !atendentes.length){ toast('Marque pelo menos 1 consultor', 'err'); return; }
+  if(modo === 'grupo' && !grupo_id){ toast('Escolha um grupo', 'err'); return; }
   const conversas = Array.from(window.__DIST_SEL).map(k => {
     const [conta_id, telefone] = k.split(':');
     return {conta_id, telefone};
@@ -4642,12 +4689,13 @@ async function executarDistribuicao(){
     const r = await safeFetchJson(BASE + '/chat-conversas-distribuir', {
       method:'POST',
       headers:{'Content-Type':'text/plain;charset=UTF-8'},
-      body: JSON.stringify({ conversas, modo, atendente, atendentes, quem: USUARIO })
+      body: JSON.stringify({ conversas, modo, atendente, atendentes, grupo_id, quem: USUARIO })
     });
     if(!r || !r.ok){ toast('Erro: '+(r&&r.erro||'servidor'), 'err'); return; }
-    const msg = modo === 'atendente'
-      ? `${r.total} conversas atribuídas a ${atendente}`
-      : `${r.total} conversas distribuídas entre ${r.resumo.length} consultores`;
+    let msg;
+    if(modo === 'atendente') msg = `${r.total} conversas atribuídas a ${atendente}`;
+    else if(modo === 'grupo') msg = `${r.total} conversas distribuídas no grupo ${r.grupo_nome||''} (${r.resumo.length} membros)`;
+    else msg = `${r.total} conversas distribuídas entre ${r.resumo.length} consultores`;
     toast(msg, '');
     fecharDistModal();
     window.__DIST_SEL.clear();

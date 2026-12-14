@@ -1148,10 +1148,11 @@ export default async function acoesRoutes(fastify) {
   fastify.post('/webhook/chat-atendentes-delete', atendenteDelete);
 
   // === chat-conversas-distribuir ===
-  // Payload: { conversas: [{conta_id, telefone}, ...], modo, atendente?, atendentes?, quem }
+  // Payload: { conversas: [{conta_id, telefone}, ...], modo, atendente?, atendentes?, grupo_id?, quem }
   // modo='atendente': atribui todas ao usuario escolhido (unico)
   // modo='equipe': distribui round-robin entre atendentes com na_fila=true
   // modo='selecionados': round-robin apenas entre a lista 'atendentes' passada
+  // modo='grupo': round-robin entre membros de chat_grupos_atendimento.id = grupo_id
   const conversasDistribuir = async (req, reply) => withDb(reply, async () => {
     const b = req.body || {};
     const conversas = Array.isArray(b.conversas) ? b.conversas : [];
@@ -1160,6 +1161,7 @@ export default async function acoesRoutes(fastify) {
     const atendentesLista = Array.isArray(b.atendentes)
       ? b.atendentes.map(a => String(a||'').toLowerCase().trim()).filter(Boolean)
       : [];
+    const grupoId = Number(b.grupo_id || 0);
     const quem = String(b.quem || b.usuario || 'sistema').toLowerCase();
 
     if (!conversas.length) return reply.code(400).send({ ok: false, erro: 'sem conversas' });
@@ -1169,14 +1171,41 @@ export default async function acoesRoutes(fastify) {
     if (modo === 'selecionados' && !atendentesLista.length) {
       return reply.code(400).send({ ok: false, erro: 'escolha pelo menos 1 consultor' });
     }
+    if (modo === 'grupo' && !grupoId) {
+      return reply.code(400).send({ ok: false, erro: 'grupo_id obrigatorio no modo grupo' });
+    }
 
     // Lista de destinos
     let destinos = [];
+    let grupoNome = null;
     if (modo === 'atendente') {
       destinos = [atendenteAlvo];
     } else if (modo === 'selecionados') {
       // dedup preservando ordem
       destinos = Array.from(new Set(atendentesLista));
+    } else if (modo === 'grupo') {
+      const g = await query(
+        `SELECT id, nome, membros FROM chat_grupos_atendimento WHERE id = $1`,
+        [grupoId]
+      );
+      if (!g.rowCount) return reply.code(404).send({ ok: false, erro: 'grupo não encontrado' });
+      grupoNome = g.rows[0].nome;
+      const membros = (g.rows[0].membros || []).map(m => String(m).toLowerCase()).filter(Boolean);
+      if (!membros.length) return reply.code(400).send({ ok: false, erro: 'grupo sem membros' });
+      // Remove membros EXPLICITAMENTE inativos em chat_atendentes (ativo=false).
+      // Quem não existe na tabela ou tem ativo IS NULL continua valendo.
+      try {
+        const inat = await query(
+          `SELECT LOWER(usuario) AS usuario FROM chat_atendentes
+            WHERE ativo = false AND LOWER(usuario) = ANY($1::text[])`,
+          [membros]
+        );
+        const inativos = new Set(inat.rows.map(x => x.usuario));
+        destinos = membros.filter(m => !inativos.has(m));
+        if (!destinos.length) destinos = membros; // fallback: todos
+      } catch (_) {
+        destinos = membros;
+      }
     } else {
       // modo equipe: pega atendentes ATIVOS e NA_FILA
       const r = await query(
@@ -1222,7 +1251,7 @@ export default async function acoesRoutes(fastify) {
       resumoMap.set(dest, (resumoMap.get(dest) || 0) + 1);
     }
     const resumo = Array.from(resumoMap.entries()).map(([atendente, qtd]) => ({ atendente, qtd }));
-    return { ok: true, total: i, atualizados, criados, resumo };
+    return { ok: true, total: i, atualizados, criados, resumo, grupo_nome: grupoNome };
   });
   fastify.post('/webhook/chat-conversas-distribuir', conversasDistribuir);
   fastify.post('/api/chat/conversas-distribuir', conversasDistribuir);
