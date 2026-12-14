@@ -187,9 +187,12 @@ export async function handleDisparoCriar(req, reply) {
         await ensurePescaSchema(); // migration on-demand das colunas pesca_*
         for (const d of destFinal) {
           // UPDATE condicional: linha livre → marca pesca; mantém dono vivo intacto
+          // pesca_grupo_origem (persistente): só sobrescreve se grupoPescaId for != null,
+          // pra rastrear "o que caiu no grupo X" mesmo depois do lead ser pescado.
           const upd = await client.query(
             `UPDATE chat_conversa_dono
                 SET pesca_grupo_id=$3, pesca_consultor=$4,
+                    pesca_grupo_origem = COALESCE($3, pesca_grupo_origem),
                     atribuido_em=NOW(), atribuido_por=$5,
                     finalizada=false, finalizada_em=NULL, motivo_fechamento=''
               WHERE conta_id=$1 AND telefone=$2
@@ -200,8 +203,8 @@ export async function handleDisparoCriar(req, reply) {
             // Não existe linha ainda, ou já tem dono vivo.
             // INSERT condicional via NOT EXISTS.
             await client.query(
-              `INSERT INTO chat_conversa_dono (conta_id, telefone, atendente, pesca_grupo_id, pesca_consultor, atribuido_em, atribuido_por, finalizada, motivo_fechamento)
-               SELECT $1,$2,'',$3,$4,NOW(),$5,false,''
+              `INSERT INTO chat_conversa_dono (conta_id, telefone, atendente, pesca_grupo_id, pesca_consultor, pesca_grupo_origem, atribuido_em, atribuido_por, finalizada, motivo_fechamento)
+               SELECT $1,$2,'',$3,$4,$3,NOW(),$5,false,''
                WHERE NOT EXISTS (
                  SELECT 1 FROM chat_conversa_dono WHERE conta_id=$1 AND telefone=$2
                )`,

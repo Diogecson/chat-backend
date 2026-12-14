@@ -1228,6 +1228,15 @@ body,html{height:100%;margin:0;overflow:hidden;background:var(--bg);
       </select>
     </div>
     <div class="sb-flt-etiqueta">
+      <select id="fltGrupoAtend" onchange="setFiltroGrupo(this.value)" title="Ver o que caiu em um grupo de atendimento (disparos)">
+        <option value="">Todos os grupos</option>
+      </select>
+    </div>
+    <div id="fltGrupoAtendInfo" style="display:none;padding:2px 10px 6px;font-size:.72rem;color:#64748b;line-height:1.3">
+      <span id="fltGrupoAtendInfoTxt">—</span>
+      <a href="javascript:void(0)" onclick="setFiltroGrupo('')" style="color:#dc2626;margin-left:6px;text-decoration:none">× limpar</a>
+    </div>
+    <div class="sb-flt-etiqueta">
       <select id="fltEtiqueta" onchange="setFiltroEtiqueta(this.value)" title="Filtrar por etiqueta">
         <option value="">Todas etiquetas</option>
       </select>
@@ -2185,6 +2194,8 @@ const URL_CONVERSAS   = BASE + "/chat-conversas";
 const URL_PESCA_LIST  = BASE + "/chat-pesca-list";
 const URL_PESCA_CONT  = BASE + "/chat-pesca-contador";
 const URL_PESCAR      = BASE + "/chat-pescar";
+const URL_GRUPO_CONV  = BASE + "/chat-grupo-conversas";
+const URL_GRUPOS_LIST = BASE + "/chat-grupos-list";
 const URL_CONVERSAS_DELTA = BASE + "/chat-conversas-delta";
 const URL_MENSAGENS   = BASE + "/chat-mensagens";
 const PAGE_SIZE_CONV  = 50;
@@ -3306,6 +3317,8 @@ function _buildConversasQuery(extraOffset){
 
 async function carregarConversas(reset){
   if(reset === undefined) reset = true;
+  // Filtro de grupo de atendimento tem prioridade: substitui a lista pelo histórico do grupo
+  if(FILTRO_GRUPO_ATEND){ return carregarConversasGrupo(reset); }
   // Aba Pesca usa endpoint próprio (filtra por pesca_grupo_id + membros do grupo)
   if(VISAO === 'pesca'){ return carregarConversasPesca(reset); }
   // Reset zera paginação e limpa array antes do fetch (mantém cache pra pintar rápido)
@@ -3436,6 +3449,88 @@ async function pescarEsteTelefone(conta_id, telefone){
   }catch(e){ toast('Erro ao pescar: ' + e.message, 'err'); return false; }
 }
 
+// === FILTRO GRUPO DE ATENDIMENTO ===
+// Popula o <select id="fltGrupoAtend"> com os grupos do sistema.
+async function carregarListaGrupos(){
+  try{
+    const r = await api(URL_GRUPOS_LIST);
+    const grupos = (r && r.grupos) || [];
+    GRUPOS_ATEND_CACHE = grupos;
+    const sel = document.getElementById('fltGrupoAtend');
+    if(!sel) return;
+    const atual = sel.value;
+    sel.innerHTML = '<option value="">Todos os grupos (default)</option>' +
+      grupos.map(g => `<option value="${g.id}">${(g.nome||'').replace(/</g,'&lt;')} (${(g.membros||[]).length})</option>`).join('');
+    if(atual) sel.value = atual;
+  }catch(e){ /* silencioso */ }
+}
+
+async function setFiltroGrupo(grupoId){
+  FILTRO_GRUPO_ATEND = String(grupoId||'').trim();
+  const sel = document.getElementById('fltGrupoAtend');
+  if(sel && sel.value !== FILTRO_GRUPO_ATEND) sel.value = FILTRO_GRUPO_ATEND;
+  const info = document.getElementById('fltGrupoAtendInfo');
+  if(info) info.style.display = FILTRO_GRUPO_ATEND ? 'block' : 'none';
+  await carregarConversas(true);
+}
+
+// Lista o que caiu no grupo FILTRO_GRUPO_ATEND (pescadas + em pesca).
+async function carregarConversasGrupo(reset){
+  if(reset === undefined) reset = true;
+  if(reset){
+    conversas = [];
+    PAG_CONV.offset = 0;
+    PAG_CONV.has_more = true;
+    PAG_CONV.total_filtrado = 0;
+    renderConversas();
+  }
+  if(PAG_CONV.carregando) return;
+  if(!reset && !PAG_CONV.has_more) return;
+  PAG_CONV.carregando = true;
+  try{
+    const qs = [
+      'grupo_id=' + encodeURIComponent(FILTRO_GRUPO_ATEND),
+      'limit=' + PAGE_SIZE_CONV,
+      'offset=' + PAG_CONV.offset,
+      'estado=todas',
+    ];
+    if(contaAtiva) qs.push('conta_id=' + encodeURIComponent(contaAtiva.id));
+    const r = await api(URL_GRUPO_CONV + '?' + qs.join('&'));
+    const novas = (r && r.conversas) || [];
+    for(const c of novas){
+      // Se ainda está em pesca pro usuário, deixa clicável como pesca.
+      if(c.estado === 'em_pesca' && c.pesca_grupo_id) c._pesca = true;
+      c._grupo_origem = c.pesca_grupo_origem;
+      c._estado_grupo = c.estado; // 'pescada' | 'em_pesca' | 'livre'
+    }
+    if(reset){ conversas = novas.slice(); }
+    else {
+      const jaTem = new Set(conversas.map(x => x.id));
+      for(const c of novas){ if(!jaTem.has(c.id)) conversas.push(c); }
+    }
+    conversas.sort((a,b) => new Date(b.ultima_hora||0) - new Date(a.ultima_hora||0));
+    PAG_CONV.offset += novas.length;
+    PAG_CONV.total_filtrado = parseInt(r.total || 0);
+    PAG_CONV.has_more = novas.length >= PAGE_SIZE_CONV;
+    // Atualiza infobar
+    const info = document.getElementById('fltGrupoAtendInfoTxt');
+    if(info){
+      const g = GRUPOS_ATEND_CACHE.find(x => String(x.id) === String(FILTRO_GRUPO_ATEND));
+      info.textContent =
+        (g ? g.nome + ': ' : '') +
+        (r.total||0) + ' total · ' +
+        (r.total_em_pesca||0) + ' em pesca · ' +
+        (r.total_pescadas||0) + ' pescadas · ' +
+        (r.total_responderam||0) + ' responderam';
+    }
+    renderConversas();
+  }catch(e){
+    if(!conversas || !conversas.length) toast('Erro grupo: ' + e.message, 'err');
+  }finally{
+    PAG_CONV.carregando = false;
+  }
+}
+
 // Polling incremental: só puxa o que mudou desde ULTIMO_DELTA_TS e mescla no array local.
 // Muito mais leve que recarregar tudo. Fallback: se algo falhar, cai pra carregarConversas(true).
 async function pollDelta(){
@@ -3507,6 +3602,10 @@ async function carregarContadoresReais(){
 // Filtro de visão da lista (padrão: só minhas)
 let VISAO = 'minhas';
 let FILTRO_CONSULTOR = '';
+// Filtro "o que caiu no grupo X": quando != '', substitui a lista por chat-grupo-conversas.
+// É independente de VISAO — ao selecionar, bypass total.
+let FILTRO_GRUPO_ATEND = '';
+let GRUPOS_ATEND_CACHE = []; // [{id, nome, membros}]
 let CONVERSAS_FINALIZADAS_CACHE = [];
 let CONVERSAS_FINALIZADAS_LOADED_AT = 0;
 function mergeFinalizadasEmConversas(){
@@ -7443,6 +7542,7 @@ window.onload=async ()=>{
   await carregarPermissoes();  // features on/off pra USER (admin ignora)
   aplicarPermissoesPapel();
   await carregarAtendentes();  // pra mapear dono -> nome/foto na lista
+  carregarListaGrupos();       // popula select de grupo-atendimento (silencioso, roda em bg)
   popularFiltroEtiqueta();     // carrega lista de etiquetas pro dropdown (silencioso, roda em bg)
   carregarMotivos();           // motivos de fechamento (silencioso, roda em bg)
   // Anti-thundering-herd: cada consultor sai em fase diferente pra não bater servidor todos ao mesmo tempo.

@@ -22,6 +22,10 @@ async function ensureSchema() {
     // pesca_consultor: disparo pra 1 pessoa — vira dono automaticamente quando o lead responder.
     await query(`ALTER TABLE chat_conversa_dono ADD COLUMN IF NOT EXISTS pesca_consultor TEXT`);
     await query(`CREATE INDEX IF NOT EXISTS chat_conv_dono_pesca_con_idx ON chat_conversa_dono (LOWER(pesca_consultor)) WHERE pesca_consultor IS NOT NULL AND pesca_consultor <> ''`);
+    // pesca_grupo_origem: grupo de ORIGEM do disparo — persiste depois de pescar,
+    // pra permitir "filtrar o que caiu no grupo X" (histórico).
+    await query(`ALTER TABLE chat_conversa_dono ADD COLUMN IF NOT EXISTS pesca_grupo_origem BIGINT`);
+    await query(`CREATE INDEX IF NOT EXISTS chat_conv_dono_pesca_origem_idx ON chat_conversa_dono (pesca_grupo_origem) WHERE pesca_grupo_origem IS NOT NULL`);
     _ensured = true;
   } catch (err) {
     console.error('[pesca] ensureSchema', err.message);
@@ -148,6 +152,117 @@ export default async function pescaRoutes(fastify) {
     } catch (err) {
       console.error('[pesca-contador]', err.message);
       return { ok: true, total: 0 };
+    }
+  });
+
+  // GET lista conversas que CAÍRAM num grupo específico (histórico + atuais).
+  //   ?grupo_id=123
+  //   ?conta_id=__all__        (opcional)
+  //   ?estado=todas|em_pesca|pescadas  (default: todas)
+  //   ?limit=100&offset=0
+  //
+  // Diferente de /chat-pesca-list (que lista o que o USUÁRIO pode pescar agora),
+  // este mostra tudo que o DISPARO marcou como do grupo X — inclui já pescadas.
+  fastify.get('/webhook/chat-grupo-conversas', async (req, reply) => {
+    if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'DATABASE_URL não configurado' });
+    await ensureSchema();
+
+    const grupoId = Number(req.query?.grupo_id || 0);
+    if (!grupoId) return reply.code(400).send({ ok: false, erro: 'grupo_id obrigatorio' });
+
+    const contaFiltro = String(req.query?.conta_id || '__all__');
+    const estado = String(req.query?.estado || 'todas').toLowerCase();
+    const limit = Math.min(parseInt(req.query?.limit || '100', 10) || 100, 500);
+    const offset = parseInt(req.query?.offset || '0', 10) || 0;
+
+    // Filtro estado:
+    //   em_pesca  → ainda não pescada (atendente vazio) e ainda marcada em pesca_grupo_id
+    //   pescadas  → já tem dono (atendente <> '')
+    //   todas     → ambos
+    let condEstado = '';
+    if (estado === 'em_pesca') {
+      condEstado = ` AND COALESCE(cd.atendente,'') = '' AND cd.pesca_grupo_id = $1`;
+    } else if (estado === 'pescadas') {
+      condEstado = ` AND COALESCE(cd.atendente,'') <> ''`;
+    }
+
+    const sql = `
+      WITH base_dono AS (
+        SELECT cd.conta_id, cd.telefone, cd.pesca_grupo_id, cd.pesca_grupo_origem,
+               cd.atendente, cd.atribuido_em, cd.atribuido_por,
+               COALESCE(cd.finalizada,false) AS finalizada
+          FROM chat_conversa_dono cd
+         WHERE cd.pesca_grupo_origem = $1
+           AND ($2 = '__all__' OR cd.conta_id = $2)
+           ${condEstado}
+      ),
+      ultimas AS (
+        SELECT DISTINCT ON (m.conta_id, m.telefone)
+               m.conta_id, m.telefone, m.nome_contato, m.texto, m.tipo,
+               m.timestamp, m.direcao
+          FROM chat_mensagens m
+          JOIN base_dono b ON b.conta_id = m.conta_id AND b.telefone = m.telefone
+         ORDER BY m.conta_id, m.telefone, m.timestamp DESC
+      ),
+      respondeu AS (
+        SELECT DISTINCT b.conta_id, b.telefone
+          FROM base_dono b
+          JOIN chat_mensagens m
+            ON m.conta_id = b.conta_id AND m.telefone = b.telefone
+         WHERE m.direcao = 'in' AND m.timestamp > COALESCE(b.atribuido_em, '-infinity'::timestamptz)
+      ),
+      base AS (
+        SELECT b.conta_id, b.telefone, b.pesca_grupo_id, b.pesca_grupo_origem,
+               b.atendente, b.finalizada, b.atribuido_por,
+               COALESCE(cc.nome, u.nome_contato, '') AS nome_contato,
+               COALESCE(NULLIF(u.texto,''), u.tipo, '') AS ultima_msg,
+               u.timestamp AS ultima_hora,
+               u.direcao AS ultima_direcao,
+               (r.conta_id IS NOT NULL) AS respondeu,
+               g.nome AS grupo_nome,
+               CASE
+                 WHEN COALESCE(b.atendente,'') <> '' THEN 'pescada'
+                 WHEN b.pesca_grupo_id IS NOT NULL THEN 'em_pesca'
+                 ELSE 'livre'
+               END AS estado
+          FROM base_dono b
+          LEFT JOIN ultimas u ON u.conta_id = b.conta_id AND u.telefone = b.telefone
+          LEFT JOIN chat_contatos_custom cc ON cc.conta_id = b.conta_id AND cc.telefone = b.telefone
+          LEFT JOIN respondeu r ON r.conta_id = b.conta_id AND r.telefone = b.telefone
+          LEFT JOIN chat_grupos_atendimento g ON g.id = b.pesca_grupo_origem
+      )
+      SELECT
+        (SELECT COUNT(*) FROM base) AS total,
+        (SELECT COUNT(*) FROM base WHERE estado = 'em_pesca') AS total_em_pesca,
+        (SELECT COUNT(*) FROM base WHERE estado = 'pescada')  AS total_pescadas,
+        (SELECT COUNT(*) FROM base WHERE respondeu)           AS total_responderam,
+        COALESCE(
+          (SELECT json_agg(row_to_json(x)) FROM (
+            SELECT (conta_id || '_' || telefone) AS id, *
+              FROM base
+             ORDER BY ultima_hora DESC NULLS LAST
+             LIMIT $3::int OFFSET $4::int
+          ) x),
+          '[]'::json
+        ) AS conversas
+    `;
+    try {
+      const r = await query(sql, [grupoId, contaFiltro, limit, offset]);
+      const row = r.rows[0] || { total: 0, conversas: [] };
+      return {
+        ok: true,
+        grupo_id: grupoId,
+        total: Number(row.total) || 0,
+        total_em_pesca: Number(row.total_em_pesca) || 0,
+        total_pescadas: Number(row.total_pescadas) || 0,
+        total_responderam: Number(row.total_responderam) || 0,
+        conversas: row.conversas || [],
+        limit, offset,
+      };
+    } catch (err) {
+      console.error('[grupo-conversas]', err.message);
+      reply.code(500);
+      return { ok: false, erro: err.message };
     }
   });
 
