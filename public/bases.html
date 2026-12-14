@@ -477,7 +477,7 @@ async function carregarBases(){
   BASES = r.bases||[];
   renderListaBases();
   if (BASE_SEL){
-    const atu = BASES.find(b => b.id === BASE_SEL.id);
+    const atu = BASES.find(b => Number(b.id) === Number(BASE_SEL.id));
     if (atu){ BASE_SEL = atu; renderCabecalhoBase(); }
   }
 }
@@ -489,7 +489,7 @@ function renderListaBases(){
     return;
   }
   cont.innerHTML = BASES.map(b => `
-    <div class="base-item ${BASE_SEL && BASE_SEL.id===b.id?'active':''}" onclick="selecionarBase(${b.id})">
+    <div class="base-item ${BASE_SEL && Number(BASE_SEL.id)===Number(b.id)?'active':''}" onclick="selecionarBase(${b.id})">
       <div class="base-item-name"><i class="bi bi-database-fill" style="color:var(--meta)"></i> ${escHtml(b.nome)}</div>
       ${b.descricao ? `<div style="font-size:.76rem;color:var(--muted);margin:2px 0 6px">${escHtml(b.descricao)}</div>` : ''}
       <div class="base-item-stats">
@@ -506,7 +506,9 @@ function escHtml(s){
 }
 
 function selecionarBase(id){
-  BASE_SEL = BASES.find(b => b.id === id);
+  // IDs vem do Postgres como string (BIGINT) em alguns casos; normaliza
+  const nid = Number(id);
+  BASE_SEL = BASES.find(b => Number(b.id) === nid);
   if (!BASE_SEL) return;
   renderListaBases();
   renderCabecalhoBase();
