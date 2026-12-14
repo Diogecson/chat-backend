@@ -3504,6 +3504,7 @@ async function carregarConversasGrupo(reset){
       'limit=' + PAGE_SIZE_CONV,
       'offset=' + PAG_CONV.offset,
       'estado=todas',
+      'contas_permitidas=' + encodeURIComponent(CONTAS_PERMITIDAS || '__all__'),
     ];
     if(contaAtiva) qs.push('conta_id=' + encodeURIComponent(contaAtiva.id));
     const r = await api(URL_GRUPO_CONV + '?' + qs.join('&'));
@@ -5349,6 +5350,11 @@ function renderConversas(filtro){
     // Modo busca profunda: mostra APENAS os ids retornados pela API, ignora visão
     const idsMatch = window.__ULTIMA_BUSCA_PROFUNDA.ids;
     arr = conversas.filter(c => idsMatch.has(c.id));
+  } else if(FILTRO_GRUPO_ATEND){
+    // Modo filtro de grupo: API já filtrou pelo grupo; ignora VISAO (senão "minhas"
+    // esconde tudo que não é do usuário). Mantém só a busca de texto.
+    arr = conversas.slice();
+    if(filtro)arr=arr.filter(c=>(c.nome||'').toLowerCase().includes(filtro)||(c.telefone||'').includes(filtro)||(c.ultima_msg||'').toLowerCase().includes(filtro));
   } else {
     arr = conversas.filter(conversaMatchVisao);
     if(filtro)arr=arr.filter(c=>(c.nome||'').toLowerCase().includes(filtro)||(c.telefone||'').includes(filtro)||(c.ultima_msg||'').toLowerCase().includes(filtro));

@@ -212,6 +212,18 @@ export default async function pescaRoutes(fastify) {
     const limit = Math.min(parseInt(req.query?.limit || '100', 10) || 100, 500);
     const offset = parseInt(req.query?.offset || '0', 10) || 0;
 
+    // contas_permitidas: '__all__'/'*'/'' = tudo; '__none__' = zero; csv = whitelist
+    const permRaw = String(req.query?.contas_permitidas || '__all__').trim();
+    let condPerm = '';
+    const permParams = [];
+    if (permRaw === '__none__') {
+      // retorno vazio sem bater no banco
+      return { ok: true, grupo_id: grupoId, total: 0, total_em_pesca: 0, total_pescadas: 0, total_responderam: 0, conversas: [], limit, offset };
+    } else if (permRaw && permRaw !== '__all__' && permRaw !== '*') {
+      permParams.push(permRaw);
+      condPerm = ` AND cd.conta_id = ANY(string_to_array($5, ','))`;
+    }
+
     // Filtro estado:
     //   em_pesca  → ainda não pescada (atendente vazio) e ainda marcada em pesca_grupo_id
     //   pescadas  → já tem dono (atendente <> '')
@@ -231,6 +243,7 @@ export default async function pescaRoutes(fastify) {
           FROM chat_conversa_dono cd
          WHERE cd.pesca_grupo_origem = $1
            AND ($2 = '__all__' OR cd.conta_id = $2)
+           ${condPerm}
            ${condEstado}
       ),
       ultimas AS (
@@ -284,7 +297,7 @@ export default async function pescaRoutes(fastify) {
         ) AS conversas
     `;
     try {
-      const r = await query(sql, [grupoId, contaFiltro, limit, offset]);
+      const r = await query(sql, [grupoId, contaFiltro, limit, offset, ...permParams]);
       const row = r.rows[0] || { total: 0, conversas: [] };
       return {
         ok: true,
