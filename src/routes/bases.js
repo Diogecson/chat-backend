@@ -589,6 +589,61 @@ export default async function basesRoutes(fastify) {
     }
   });
 
+  // POST /webhook/chat-base-sync-externo
+  // Recebe lista de telefones de uma fonte externa (ex: n8n puxando da Treble)
+  // e insere na base com ON CONFLICT DO NOTHING.
+  // Body: { base_id, telefones: ["5511...", ...], token?: "X" }
+  // Se BASE_SYNC_TOKEN estiver setado no env, exige token igual.
+  fastify.post('/webhook/chat-base-sync-externo', async (req, reply) => {
+    if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
+    await ensureSchema();
+    const b = req.body || {};
+    const tokenEsperado = String(process.env.BASE_SYNC_TOKEN || '').trim();
+    if (tokenEsperado && String(b.token||'').trim() !== tokenEsperado) {
+      return reply.code(401).send({ ok: false, erro: 'token invalido' });
+    }
+    const base_id = Number(b.base_id);
+    if (!base_id) return reply.code(400).send({ ok: false, erro: 'base_id obrigatorio' });
+    // Confere base
+    const ok = await query(`SELECT id FROM chat_bases WHERE id=$1`, [base_id]);
+    if (!ok.rowCount) return reply.code(404).send({ ok: false, erro: 'base nao encontrada' });
+    const raw = Array.isArray(b.telefones) ? b.telefones : [];
+    if (!raw.length) return reply.code(400).send({ ok: false, erro: 'nenhum telefone' });
+    // Normaliza (55+DDD+numero)
+    const tels = [];
+    const seen = new Set();
+    for (const t of raw) {
+      let d = String(t||'').replace(/\D/g,'');
+      if (!d) continue;
+      if (d.length === 10 || d.length === 11) d = '55' + d;
+      if (d.length < 12 || d.length > 15) continue;
+      if (seen.has(d)) continue;
+      seen.add(d);
+      tels.push(d);
+    }
+    if (!tels.length) return reply.code(400).send({ ok: false, erro: 'nenhum telefone valido' });
+    // INSERT em lotes de 5000
+    const BATCH = 5000;
+    let add = 0;
+    for (let i = 0; i < tels.length; i += BATCH) {
+      const ins = await query(
+        `INSERT INTO chat_bases_leads (base_id, telefone, nome)
+         SELECT $1, UNNEST($2::text[]), ''
+         ON CONFLICT (base_id, telefone) DO NOTHING
+         RETURNING id`,
+        [base_id, tels.slice(i, i + BATCH)]
+      );
+      add += ins.rowCount || 0;
+    }
+    await query(
+      `UPDATE chat_bases SET auto_sync_em = NOW(),
+                             auto_sync_total = COALESCE(auto_sync_total,0) + $2
+       WHERE id = $1`,
+      [base_id, add]
+    ).catch(() => {});
+    return { ok: true, recebidos: raw.length, validos: tels.length, adicionados: add };
+  });
+
   // GET /webhook/chat-treble-tags-list
   // Lista tags da Treble com contagem de chats finalizados (via ClickHouse)
   fastify.get('/webhook/chat-treble-tags-list', async (req, reply) => {
