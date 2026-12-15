@@ -588,6 +588,141 @@ export default async function basesRoutes(fastify) {
       return { ok: false, erro: e.message };
     }
   });
+
+  // GET /webhook/chat-treble-tags-list
+  // Lista tags da Treble com contagem de chats finalizados (via ClickHouse)
+  fastify.get('/webhook/chat-treble-tags-list', async (req, reply) => {
+    if (!trebleConfigurada()) {
+      reply.code(503);
+      return { ok: false, erro: 'Credencial Treble nao configurada no backend (TREBLE_HOST/USER/KEY)' };
+    }
+    try {
+      const tags = await trebleListarTags();
+      const total_geral = tags.reduce((s,x) => s + (x.total||0), 0);
+      return { ok: true, total_geral, tags };
+    } catch (e) {
+      reply.code(500);
+      return { ok: false, erro: e.message };
+    }
+  });
+}
+
+// ===================================================================
+// Treble ClickHouse — credenciais (env) + helper de POST
+// ===================================================================
+const TREBLE = {
+  host: process.env.TREBLE_HOST || '',
+  user: process.env.TREBLE_USER || '',
+  key:  process.env.TREBLE_KEY  || '',
+  db:   process.env.TREBLE_DB   || 'treble_client_analytics',
+};
+
+export function trebleConfigurada() {
+  return !!(TREBLE.host && TREBLE.user && TREBLE.key);
+}
+
+async function trebleQuery(sql) {
+  if (!trebleConfigurada()) {
+    throw new Error('Credencial Treble nao configurada (env TREBLE_HOST/USER/KEY)');
+  }
+  const url = `https://${TREBLE.host}:8443/?database=${encodeURIComponent(TREBLE.db)}`;
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'X-ClickHouse-User': TREBLE.user,
+      'X-ClickHouse-Key':  TREBLE.key,
+      'Content-Type':      'text/plain',
+    },
+    body: sql,
+  });
+  const txt = await resp.text();
+  if (!resp.ok) throw new Error('Treble HTTP ' + resp.status + ': ' + txt.slice(0, 300));
+  let j; try { j = JSON.parse(txt); } catch (_) { throw new Error('Treble resposta nao-JSON: ' + txt.slice(0, 200)); }
+  return j;
+}
+
+// Puxa lista de tags da Treble (com contagem), ordenada por volume
+export async function trebleListarTags() {
+  const sql = `
+    SELECT tag_name AS nome,
+           count(*) AS total,
+           countIf(finished_at >= now() - INTERVAL 90 DAY) AS ultimos_90,
+           countIf(finished_at >= now() - INTERVAL 30 DAY) AS ultimos_30,
+           countIf(finished_at >= now() - INTERVAL 7  DAY) AS ultimos_7,
+           countIf(finished_at >= now() - INTERVAL 1  DAY) AS ultimas_24h
+    FROM fact_agent_conversations
+    WHERE status = 'finished'
+      AND tag_name <> ''
+      AND tag_name IS NOT NULL
+    GROUP BY tag_name
+    ORDER BY total DESC
+    FORMAT JSON
+  `;
+  const r = await trebleQuery(sql);
+  const linhas = Array.isArray(r.data) ? r.data : [];
+  return linhas.map(x => ({
+    nome: String(x.nome || ''),
+    total: Number(x.total || 0),
+    ultimos_90: Number(x.ultimos_90 || 0),
+    ultimos_30: Number(x.ultimos_30 || 0),
+    ultimos_7: Number(x.ultimos_7 || 0),
+    ultimas_24h: Number(x.ultimas_24h || 0),
+  }));
+}
+
+// Puxa telefones de chats finalizados com tag em ANY(tags) na janela de dias (0 = sempre)
+export async function syncBaseTreble(base) {
+  const tags = Array.isArray(base.auto_sync_motivos) ? base.auto_sync_motivos.filter(Boolean) : [];
+  if (!tags.length) return 0;
+  const diasRaw = Number(base.auto_sync_dias);
+  const semLimite = !diasRaw || diasRaw <= 0;
+  const dias = semLimite ? 0 : Math.max(1, Math.min(3650, diasRaw));
+  // Escapa aspas simples nas tags
+  const tagsSql = tags.map(t => "'" + String(t).replace(/'/g, "''") + "'").join(',');
+  const filtroData = semLimite ? '' : `AND finished_at >= now() - INTERVAL ${dias} DAY`;
+  const sql = `
+    SELECT DISTINCT toString(contact_wa_id) AS telefone
+    FROM fact_agent_conversations
+    WHERE status = 'finished'
+      AND tag_name IN (${tagsSql})
+      AND contact_wa_id IS NOT NULL
+      ${filtroData}
+    FORMAT JSON
+  `;
+  const r = await trebleQuery(sql);
+  const linhas = Array.isArray(r.data) ? r.data : [];
+  // Normaliza telefone igual normPhone (55+DDD+numero)
+  const telefones = [];
+  for (const x of linhas) {
+    let tel = String(x.telefone || '').replace(/\D/g, '');
+    if (!tel) continue;
+    if (tel.length === 10 || tel.length === 11) tel = '55' + tel;
+    if (tel.length < 12 || tel.length > 15) continue;
+    telefones.push(tel);
+  }
+  if (!telefones.length) return 0;
+  // INSERT em lotes de 5000, com ON CONFLICT DO NOTHING
+  const BATCH = 5000;
+  let add = 0;
+  for (let i = 0; i < telefones.length; i += BATCH) {
+    const slice = telefones.slice(i, i + BATCH);
+    const ins = await query(
+      `INSERT INTO chat_bases_leads (base_id, telefone, nome)
+       SELECT $1, UNNEST($2::text[]), ''
+       ON CONFLICT (base_id, telefone) DO NOTHING
+       RETURNING id`,
+      [Number(base.id), slice]
+    );
+    add += ins.rowCount || 0;
+  }
+  // marca última sync
+  await query(
+    `UPDATE chat_bases SET auto_sync_em = NOW(),
+                           auto_sync_total = COALESCE(auto_sync_total,0) + $2
+     WHERE id = $1`,
+    [Number(base.id), add]
+  ).catch(() => {});
+  return add;
 }
 
 // ===================================================================
@@ -596,6 +731,10 @@ export default async function basesRoutes(fastify) {
 // ===================================================================
 export async function syncBaseAutomatica(base) {
   if (!base || !base.auto_sync) return 0;
+  // Roteia por fonte: treble_* vai pro Treble, resto segue lógica interna
+  if (base.auto_sync === 'treble_finalizados' || base.auto_sync === 'treble_tags') {
+    return await syncBaseTreble(base);
+  }
   const motivos = Array.isArray(base.auto_sync_motivos) ? base.auto_sync_motivos.filter(Boolean) : [];
   if (!motivos.length) return 0;
   const diasRaw = Number(base.auto_sync_dias);
