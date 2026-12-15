@@ -561,6 +561,33 @@ export default async function basesRoutes(fastify) {
       return { ok: false, erro: e.message };
     }
   });
+
+  // GET /webhook/chat-finalizados-por-motivo
+  // Conta conversas finalizadas por motivo (útil pra decidir quais ativar na base auto)
+  fastify.get('/webhook/chat-finalizados-por-motivo', async (req, reply) => {
+    if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
+    try {
+      const r = await query(`
+        SELECT COALESCE(cd.motivo_fechamento,'') AS codigo,
+               COALESCE(mf.nome, cd.motivo_fechamento, '(sem motivo)') AS nome,
+               COUNT(*)::INT AS total,
+               COUNT(*) FILTER (WHERE cd.finalizada_em >= NOW() - INTERVAL '90 days')::INT  AS ultimos_90,
+               COUNT(*) FILTER (WHERE cd.finalizada_em >= NOW() - INTERVAL '30 days')::INT  AS ultimos_30,
+               COUNT(*) FILTER (WHERE cd.finalizada_em >= NOW() - INTERVAL '7 days')::INT   AS ultimos_7,
+               COUNT(*) FILTER (WHERE cd.finalizada_em >= NOW() - INTERVAL '1 day')::INT    AS ultimas_24h
+          FROM chat_conversa_dono cd
+     LEFT JOIN chat_motivos_fechamento mf ON mf.codigo = cd.motivo_fechamento
+         WHERE cd.finalizada = true
+      GROUP BY cd.motivo_fechamento, mf.nome
+      ORDER BY total DESC
+      `);
+      const total_geral = r.rows.reduce((s,x) => s + (x.total||0), 0);
+      return { ok: true, total_geral, motivos: r.rows };
+    } catch (e) {
+      reply.code(500);
+      return { ok: false, erro: e.message };
+    }
+  });
 }
 
 // ===================================================================

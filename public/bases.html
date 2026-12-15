@@ -797,20 +797,38 @@ async function carregarMotivosNoModal(selecionados){
   const box = document.getElementById('mbMotivos');
   box.innerHTML = '<div style="font-size:.78rem;color:var(--muted);padding:6px">Carregando motivos…</div>';
   try {
-    const r = await fetch('/webhook/chat-motivos-list').then(x => x.json());
-    const motivos = (r && r.motivos) || [];
+    // Puxa em paralelo motivos cadastrados + contagem de finalizados por motivo
+    const [rMot, rCont] = await Promise.all([
+      fetch('/webhook/chat-motivos-list').then(x => x.json()),
+      fetch('/webhook/chat-finalizados-por-motivo').then(x => x.json()).catch(() => ({ motivos: [], total_geral: 0 })),
+    ]);
+    const motivos = (rMot && rMot.motivos) || [];
+    const contagens = {};
+    ((rCont && rCont.motivos) || []).forEach(x => { contagens[String(x.codigo||'')] = x; });
     if (!motivos.length){
       box.innerHTML = '<div style="font-size:.78rem;color:var(--err);padding:6px">Nenhum motivo cadastrado. Cadastre antes.</div>';
       return;
     }
     const sel = new Set((selecionados||[]).map(String));
-    box.innerHTML = motivos.map(m => `
-      <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer;border-bottom:1px solid #f1f5f9">
-        <input type="checkbox" value="${escAttr(m.codigo)}" ${sel.has(String(m.codigo))?'checked':''} style="width:16px;height:16px;cursor:pointer">
-        <span style="font-size:.82rem;flex:1">${escHtml(m.nome)}</span>
-        <span style="font-size:.66rem;color:var(--muted);background:#f1f5f9;padding:1px 6px;border-radius:999px">${escHtml(m.codigo)}</span>
-      </label>
-    `).join('');
+    const totalGeral = (rCont && rCont.total_geral) || 0;
+    box.innerHTML = `
+      <div style="font-size:.7rem;color:var(--muted);padding:4px 8px 8px;border-bottom:1px solid #f1f5f9;margin-bottom:4px">
+        <b>${totalGeral.toLocaleString('pt-BR')}</b> chat(s) finalizado(s) no total.
+        Colunas: <b>Total</b> · <b>90d</b> · <b>30d</b> · <b>7d</b>
+      </div>` +
+      motivos.map(m => {
+        const c = contagens[String(m.codigo)] || { total:0, ultimos_90:0, ultimos_30:0, ultimos_7:0 };
+        return `
+          <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer;border-bottom:1px solid #f1f5f9">
+            <input type="checkbox" value="${escAttr(m.codigo)}" ${sel.has(String(m.codigo))?'checked':''} style="width:16px;height:16px;cursor:pointer;flex-shrink:0">
+            <span style="font-size:.82rem;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(m.nome)}</span>
+            <span style="font-size:.66rem;color:var(--muted);background:#f1f5f9;padding:1px 6px;border-radius:999px;flex-shrink:0">${escHtml(m.codigo)}</span>
+            <span style="font-size:.7rem;color:#0f1b2d;font-weight:700;min-width:48px;text-align:right">${(c.total||0).toLocaleString('pt-BR')}</span>
+            <span style="font-size:.66rem;color:var(--muted);min-width:42px;text-align:right">${(c.ultimos_90||0).toLocaleString('pt-BR')}</span>
+            <span style="font-size:.66rem;color:var(--muted);min-width:36px;text-align:right">${(c.ultimos_30||0).toLocaleString('pt-BR')}</span>
+            <span style="font-size:.66rem;color:var(--muted);min-width:30px;text-align:right">${(c.ultimos_7||0).toLocaleString('pt-BR')}</span>
+          </label>`;
+      }).join('');
   } catch(err){
     box.innerHTML = '<div style="font-size:.78rem;color:var(--err);padding:6px">Falha ao carregar motivos</div>';
   }
