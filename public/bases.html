@@ -181,7 +181,8 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
           </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-ghost btn-sm" onclick="abrirModalBase(baseSel)"><i class="bi bi-pencil"></i> Editar</button>
+          <button class="btn btn-ghost btn-sm" id="btnBaseSyncAgora" onclick="sincronizarAgora(BASE_SEL && BASE_SEL.id)" style="display:none;background:#fff7ed;border-color:#fdba74;color:#9a3412" title="Puxa agora os chats finalizados que casam com os motivos"><i class="bi bi-arrow-repeat"></i> Sincronizar agora</button>
+          <button class="btn btn-ghost btn-sm" onclick="abrirModalBase(BASE_SEL)"><i class="bi bi-pencil"></i> Editar</button>
           <button class="btn btn-ghost btn-sm" onclick="resetarConsumidos()" title="Libera leads marcados como disparados pra disparar de novo"><i class="bi bi-arrow-counterclockwise"></i> Resetar</button>
           <button class="btn btn-danger btn-sm" onclick="excluirBase()"><i class="bi bi-trash"></i> Excluir</button>
         </div>
@@ -350,6 +351,43 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
       <div class="field">
         <label class="label">Conta Meta (opcional — restringe disparo a essa conta)</label>
         <select class="select" id="mbConta"><option value="">— Qualquer conta —</option></select>
+      </div>
+
+      <!-- Tipo de base: manual ou automática -->
+      <div class="field" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
+        <label class="label">Tipo de base</label>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <label style="flex:1;min-width:180px;cursor:pointer;display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fff">
+            <input type="radio" name="mbTipo" value="" checked onchange="toggleBaseAuto()" style="margin-top:3px">
+            <div>
+              <div style="font-weight:700;font-size:.85rem">Manual</div>
+              <div style="font-size:.72rem;color:var(--muted)">Você adiciona os leads (colar, CSV ou upload)</div>
+            </div>
+          </label>
+          <label style="flex:1;min-width:180px;cursor:pointer;display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fff">
+            <input type="radio" name="mbTipo" value="treble_finalizados" onchange="toggleBaseAuto()" style="margin-top:3px">
+            <div>
+              <div style="font-weight:700;font-size:.85rem">Treble Finalizados <span style="background:#fff7ed;color:#9a3412;font-size:.6rem;padding:1px 6px;border-radius:999px;margin-left:4px">AUTO</span></div>
+              <div style="font-size:.72rem;color:var(--muted)">Puxa chats finalizados do próprio sistema por motivo</div>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <!-- Configuração do sync automático -->
+      <div id="mbAutoBox" style="display:none;margin-top:10px;padding:12px;background:#fff7ed;border:1px dashed #fdba74;border-radius:10px">
+        <div class="field" style="margin-bottom:10px">
+          <label class="label">Motivos de fechamento que entram na base</label>
+          <div id="mbMotivos" style="max-height:220px;overflow-y:auto;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px">
+            <div style="font-size:.78rem;color:var(--muted);padding:6px">Carregando motivos…</div>
+          </div>
+          <div style="font-size:.72rem;color:var(--muted);margin-top:4px">Marque os motivos que trazem o lead pra cá (ex: "NÃO RESPONDE", "SEM INTERESSE/ VALOR").</div>
+        </div>
+        <div class="field" style="margin-bottom:0">
+          <label class="label">Janela de tempo (últimos N dias)</label>
+          <input type="number" class="input" id="mbAutoDias" min="1" max="3650" value="90" style="max-width:140px">
+          <div style="font-size:.72rem;color:var(--muted);margin-top:4px">Só puxa chats finalizados nos últimos X dias. O sync roda a cada 15 min.</div>
+        </div>
       </div>
     </div>
     <div class="modal-foot">
@@ -596,9 +634,17 @@ function renderListaBases(){
     cont.innerHTML = '<div class="empty"><i class="bi bi-collection"></i>Nenhuma base ainda. Clique em <b>Nova</b>.</div>';
     return;
   }
-  cont.innerHTML = BASES.map(b => `
+  cont.innerHTML = BASES.map(b => {
+    const isAuto = !!b.auto_sync;
+    const icon = isAuto
+      ? '<i class="bi bi-lightning-charge-fill" style="color:#ea580c"></i>'
+      : '<i class="bi bi-database-fill" style="color:var(--meta)"></i>';
+    const badge = isAuto
+      ? ' <span style="background:#fff7ed;color:#9a3412;font-size:.6rem;padding:1px 6px;border-radius:999px;font-weight:800">AUTO</span>'
+      : '';
+    return `
     <div class="base-item ${BASE_SEL && Number(BASE_SEL.id)===Number(b.id)?'active':''}" onclick="selecionarBase(${b.id})">
-      <div class="base-item-name"><i class="bi bi-database-fill" style="color:var(--meta)"></i> ${escHtml(b.nome)}</div>
+      <div class="base-item-name">${icon} ${escHtml(b.nome)}${badge}</div>
       ${b.descricao ? `<div style="font-size:.76rem;color:var(--muted);margin:2px 0 6px">${escHtml(b.descricao)}</div>` : ''}
       <div class="base-item-stats">
         <span><b>${b.total}</b> total</span>
@@ -606,7 +652,8 @@ function renderListaBases(){
         <span class="cons">${b.consumidos} enviados</span>
       </div>
     </div>
-  `).join('');
+  `;
+  }).join('');
 }
 
 function escHtml(s){
@@ -635,11 +682,27 @@ function selecionarBase(id){
 
 function renderCabecalhoBase(){
   if (!BASE_SEL) return;
-  document.getElementById('baseTituloNome').textContent = BASE_SEL.nome;
-  document.getElementById('baseDescricao').textContent = BASE_SEL.descricao || '';
+  const isAuto = !!BASE_SEL.auto_sync;
+  const tituloEl = document.getElementById('baseTituloNome');
+  tituloEl.innerHTML = escHtml(BASE_SEL.nome) + (isAuto
+    ? ' <span style="background:#fff7ed;color:#9a3412;font-size:.6rem;padding:2px 8px;border-radius:999px;vertical-align:middle;font-weight:800;letter-spacing:.3px">AUTO · TREBLE</span>'
+    : '');
+  let desc = BASE_SEL.descricao || '';
+  if (isAuto){
+    const ultima = BASE_SEL.auto_sync_em ? new Date(BASE_SEL.auto_sync_em).toLocaleString('pt-BR') : '—';
+    const motivos = (BASE_SEL.auto_sync_motivos||[]).length;
+    desc = (desc ? desc + ' · ' : '') + `${motivos} motivo(s) · últimos ${BASE_SEL.auto_sync_dias||90} dias · sync às ${ultima}`;
+  }
+  document.getElementById('baseDescricao').textContent = desc;
   document.getElementById('statTotal').querySelector('span').textContent = BASE_SEL.total;
   document.getElementById('statDisp').querySelector('span').textContent = BASE_SEL.disponiveis;
   document.getElementById('statCons').querySelector('span').textContent = BASE_SEL.consumidos;
+  // Botão "Sincronizar agora" só nas automáticas
+  const btnSync = document.getElementById('btnBaseSyncAgora');
+  if (btnSync) btnSync.style.display = isAuto ? '' : 'none';
+  // Botão "Adicionar leads" é escondido em base automática (lista se popula sozinha)
+  const btnUp = document.querySelector('button[onclick="abrirModalUpload()"]');
+  if (btnUp) btnUp.style.display = isAuto ? 'none' : '';
   // Ajusta slider ao máximo disponível
   const max = Math.min(BASE_SEL.disponiveis||0, 1000);
   const sl = document.getElementById('dsQtdSlider');
@@ -681,10 +744,47 @@ function abrirModalBase(base){
   document.getElementById('mbNome').value = base ? base.nome : '';
   document.getElementById('mbDescricao').value = base ? (base.descricao||'') : '';
   document.getElementById('mbConta').value = base ? (base.conta_id||'') : '';
+  // Tipo (manual / treble_finalizados)
+  const tipo = base && base.auto_sync ? base.auto_sync : '';
+  document.querySelectorAll('input[name="mbTipo"]').forEach(r => { r.checked = (r.value === tipo); });
+  document.getElementById('mbAutoDias').value = base && base.auto_sync_dias ? base.auto_sync_dias : 90;
+  const motivosSel = base && Array.isArray(base.auto_sync_motivos) ? base.auto_sync_motivos : [];
+  carregarMotivosNoModal(motivosSel);
+  toggleBaseAuto();
   document.getElementById('modalBaseTitle').textContent = base ? 'Editar base' : 'Nova base';
   abrirModal('modalBase');
   setTimeout(() => document.getElementById('mbNome').focus(), 100);
 }
+
+function toggleBaseAuto(){
+  const tipo = (document.querySelector('input[name="mbTipo"]:checked')||{}).value || '';
+  document.getElementById('mbAutoBox').style.display = tipo ? '' : 'none';
+}
+
+async function carregarMotivosNoModal(selecionados){
+  const box = document.getElementById('mbMotivos');
+  box.innerHTML = '<div style="font-size:.78rem;color:var(--muted);padding:6px">Carregando motivos…</div>';
+  try {
+    const r = await fetch('/webhook/chat-motivos-list').then(x => x.json());
+    const motivos = (r && r.motivos) || [];
+    if (!motivos.length){
+      box.innerHTML = '<div style="font-size:.78rem;color:var(--err);padding:6px">Nenhum motivo cadastrado. Cadastre antes.</div>';
+      return;
+    }
+    const sel = new Set((selecionados||[]).map(String));
+    box.innerHTML = motivos.map(m => `
+      <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer;border-bottom:1px solid #f1f5f9">
+        <input type="checkbox" value="${escAttr(m.codigo)}" ${sel.has(String(m.codigo))?'checked':''} style="width:16px;height:16px;cursor:pointer">
+        <span style="font-size:.82rem;flex:1">${escHtml(m.nome)}</span>
+        <span style="font-size:.66rem;color:var(--muted);background:#f1f5f9;padding:1px 6px;border-radius:999px">${escHtml(m.codigo)}</span>
+      </label>
+    `).join('');
+  } catch(err){
+    box.innerHTML = '<div style="font-size:.78rem;color:var(--err);padding:6px">Falha ao carregar motivos</div>';
+  }
+}
+
+function escAttr(s){ return String(s==null?'':s).replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
 
 async function salvarBase(){
   const id = document.getElementById('mbId').value || null;
@@ -692,12 +792,36 @@ async function salvarBase(){
   const descricao = document.getElementById('mbDescricao').value.trim();
   const conta_id = document.getElementById('mbConta').value || null;
   if (!nome){ toast('Nome é obrigatório', 'err'); return; }
-  const r = await api('/chat-base-save', { id, nome, descricao, conta_id, usuario: USUARIO });
+  const auto_sync = (document.querySelector('input[name="mbTipo"]:checked')||{}).value || '';
+  const motivos = Array.from(document.querySelectorAll('#mbMotivos input[type=checkbox]:checked')).map(c => c.value);
+  const auto_sync_dias = Math.max(1, Math.min(3650, parseInt(document.getElementById('mbAutoDias').value||'90', 10)));
+  if (auto_sync && !motivos.length){
+    toast('Marque pelo menos 1 motivo', 'err'); return;
+  }
+  const r = await api('/chat-base-save', {
+    id, nome, descricao, conta_id, usuario: USUARIO,
+    auto_sync, auto_sync_motivos: motivos, auto_sync_dias,
+  });
   if (!r.ok){ toast(r.erro||'falha ao salvar', 'err'); return; }
   toast(id ? 'Base atualizada' : 'Base criada');
   fecharModal('modalBase');
   await carregarBases();
   if (!id) selecionarBase(r.base.id);
+  // Se marcou como automática, dispara um sync imediato pra já popular
+  if (auto_sync){
+    const base = BASES.find(b => Number(b.id) === Number(id || r.base.id));
+    if (base) sincronizarAgora(base.id, true);
+  }
+}
+
+async function sincronizarAgora(baseId, silencioso){
+  try {
+    if (!silencioso) toast('Sincronizando…');
+    const r = await api('/chat-base-sync-now', { id: baseId });
+    if (!r.ok){ toast(r.erro||'falha', 'err'); return; }
+    toast((r.adicionados||0) + ' lead(s) novo(s) da base automática');
+    await carregarBases();
+  } catch(_){}
 }
 
 async function excluirBase(){

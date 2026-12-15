@@ -48,6 +48,7 @@ import { startVapoTimeout } from './crons/vapo-timeout.js';
 import { startIaAutoPolling } from './crons/ia-auto-polling.js';
 import { startAgendadosDisparar } from './crons/agendados-disparar.js';
 import { startPescaAtribuir } from './crons/pesca-atribuir.js';
+import { startBasesSync } from './crons/bases-sync.js';
 
 // URL do n8n (upstream dos webhooks /webhook/*)
 const N8N_UPSTREAM = process.env.N8N_UPSTREAM || 'https://plano-acao-high-performace-n8n.szlqqi.easypanel.host';
@@ -241,6 +242,7 @@ try {
     startIaAutoPolling(fastify);
     startAgendadosDisparar(fastify);
     startPescaAtribuir(fastify);
+    startBasesSync(fastify);
   }
 
   // Worker embutido no mesmo processo (evita problemas de health check em serviço separado)

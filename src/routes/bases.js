@@ -35,6 +35,12 @@ async function ensureSchema() {
       )
     `);
     await query(`CREATE UNIQUE INDEX IF NOT EXISTS chat_bases_nome_uq ON chat_bases (LOWER(nome))`);
+    // Migração: colunas de sincronização automática (ex: Treble finalizados)
+    await query(`ALTER TABLE chat_bases ADD COLUMN IF NOT EXISTS auto_sync TEXT DEFAULT ''`).catch(()=>{});
+    await query(`ALTER TABLE chat_bases ADD COLUMN IF NOT EXISTS auto_sync_motivos TEXT[] DEFAULT ARRAY[]::text[]`).catch(()=>{});
+    await query(`ALTER TABLE chat_bases ADD COLUMN IF NOT EXISTS auto_sync_dias INT DEFAULT 90`).catch(()=>{});
+    await query(`ALTER TABLE chat_bases ADD COLUMN IF NOT EXISTS auto_sync_em TIMESTAMPTZ`).catch(()=>{});
+    await query(`ALTER TABLE chat_bases ADD COLUMN IF NOT EXISTS auto_sync_total INT DEFAULT 0`).catch(()=>{});
 
     await query(`
       CREATE TABLE IF NOT EXISTS chat_bases_leads (
@@ -85,6 +91,11 @@ export default async function basesRoutes(fastify) {
     }
     const sql = `
       SELECT b.id, b.nome, b.descricao, b.conta_id, b.criado_por, b.criado_em,
+             COALESCE(b.auto_sync, '')          AS auto_sync,
+             COALESCE(b.auto_sync_motivos, '{}'::text[]) AS auto_sync_motivos,
+             COALESCE(b.auto_sync_dias, 90)     AS auto_sync_dias,
+             b.auto_sync_em,
+             COALESCE(b.auto_sync_total, 0)     AS auto_sync_total,
              COALESCE(COUNT(l.id)::INT, 0)                                                AS total,
              COALESCE(COUNT(l.id) FILTER (WHERE l.consumido_em IS NULL)::INT, 0)          AS disponiveis,
              COALESCE(COUNT(l.id) FILTER (WHERE l.consumido_em IS NOT NULL)::INT, 0)      AS consumidos
@@ -113,20 +124,33 @@ export default async function basesRoutes(fastify) {
     const descricao = String(b.descricao || '').trim().substring(0, 500);
     const conta_id = String(b.conta_id || '').trim() || null;
     const criado_por = String(b.usuario || '').trim().toLowerCase() || null;
+    // Sync automático (ex: 'treble_finalizados')
+    const auto_sync = String(b.auto_sync || '').trim().substring(0, 40);
+    const auto_sync_motivos = Array.isArray(b.auto_sync_motivos)
+      ? b.auto_sync_motivos.map(x => String(x || '').trim()).filter(Boolean).slice(0, 60)
+      : [];
+    const auto_sync_dias = Math.max(1, Math.min(3650, Number(b.auto_sync_dias) || 90));
     if (!nome) return reply.code(400).send({ ok: false, erro: 'nome obrigatorio' });
+    if (auto_sync && !auto_sync_motivos.length) {
+      return reply.code(400).send({ ok: false, erro: 'Base automatica precisa de pelo menos 1 motivo' });
+    }
     if (id) {
       const upd = await query(
-        `UPDATE chat_bases SET nome=$2, descricao=$3, conta_id=$4 WHERE id=$1 RETURNING id, nome, descricao`,
-        [id, nome, descricao, conta_id]
+        `UPDATE chat_bases SET nome=$2, descricao=$3, conta_id=$4,
+                               auto_sync=$5, auto_sync_motivos=$6, auto_sync_dias=$7
+         WHERE id=$1 RETURNING id, nome, descricao, auto_sync, auto_sync_motivos, auto_sync_dias`,
+        [id, nome, descricao, conta_id, auto_sync, auto_sync_motivos, auto_sync_dias]
       );
       if (!upd.rowCount) return reply.code(404).send({ ok: false, erro: 'base nao encontrada' });
       return { ok: true, base: upd.rows[0] };
     }
     try {
       const ins = await query(
-        `INSERT INTO chat_bases (nome, descricao, conta_id, criado_por)
-         VALUES ($1,$2,$3,$4) RETURNING id, nome, descricao, conta_id`,
-        [nome, descricao, conta_id, criado_por]
+        `INSERT INTO chat_bases (nome, descricao, conta_id, criado_por,
+                                 auto_sync, auto_sync_motivos, auto_sync_dias)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
+         RETURNING id, nome, descricao, conta_id, auto_sync, auto_sync_motivos, auto_sync_dias`,
+        [nome, descricao, conta_id, criado_por, auto_sync, auto_sync_motivos, auto_sync_dias]
       );
       return { ok: true, base: ins.rows[0] };
     } catch (e) {
@@ -513,4 +537,91 @@ export default async function basesRoutes(fastify) {
     );
     return { ok: true, removidos: r.rowCount };
   });
+
+  // POST /webhook/chat-base-sync-now → força sync da base automática
+  fastify.post('/webhook/chat-base-sync-now', async (req, reply) => {
+    if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
+    await ensureSchema();
+    const base_id = Number((req.body || {}).id);
+    if (!base_id) return reply.code(400).send({ ok: false, erro: 'id obrigatorio' });
+    const r = await query(
+      `SELECT id, nome, auto_sync, auto_sync_motivos, auto_sync_dias FROM chat_bases WHERE id=$1`,
+      [base_id]
+    );
+    if (!r.rowCount) return reply.code(404).send({ ok: false, erro: 'base nao encontrada' });
+    const base = r.rows[0];
+    if (!base.auto_sync) return reply.code(400).send({ ok: false, erro: 'Essa base nao e automatica' });
+    try {
+      const n = await syncBaseAutomatica(base);
+      return { ok: true, adicionados: n };
+    } catch (e) {
+      reply.code(500);
+      return { ok: false, erro: e.message };
+    }
+  });
+}
+
+// ===================================================================
+// Sync automático — chamado por cron e por /chat-base-sync-now
+// Puxa conversas finalizadas com motivos escolhidos e insere na base.
+// ===================================================================
+export async function syncBaseAutomatica(base) {
+  if (!base || !base.auto_sync) return 0;
+  const motivos = Array.isArray(base.auto_sync_motivos) ? base.auto_sync_motivos.filter(Boolean) : [];
+  if (!motivos.length) return 0;
+  const dias = Math.max(1, Math.min(3650, Number(base.auto_sync_dias) || 90));
+  // Pega telefones das conversas finalizadas com os motivos escolhidos, na janela.
+  // Normaliza pra 55+DDD+numero (igual normPhone), aceitando casos onde o banco guarda sem 55.
+  const sql = `
+    WITH cands AS (
+      SELECT DISTINCT
+        CASE
+          WHEN length(regexp_replace(cd.telefone,'\\D','','g')) BETWEEN 10 AND 11
+            THEN '55' || regexp_replace(cd.telefone,'\\D','','g')
+          ELSE regexp_replace(cd.telefone,'\\D','','g')
+        END AS telefone
+      FROM chat_conversa_dono cd
+      WHERE cd.finalizada = true
+        AND cd.motivo_fechamento = ANY($1::text[])
+        AND cd.finalizada_em >= NOW() - ($2 || ' days')::interval
+    )
+    INSERT INTO chat_bases_leads (base_id, telefone, nome)
+    SELECT $3, c.telefone, ''
+    FROM cands c
+    WHERE length(c.telefone) BETWEEN 12 AND 15
+    ON CONFLICT (base_id, telefone) DO NOTHING
+    RETURNING id
+  `;
+  const r = await query(sql, [motivos, String(dias), Number(base.id)]);
+  const add = r.rowCount || 0;
+  // marca última sync
+  await query(
+    `UPDATE chat_bases SET auto_sync_em = NOW(),
+                           auto_sync_total = COALESCE(auto_sync_total,0) + $2
+     WHERE id = $1`,
+    [Number(base.id), add]
+  ).catch(() => {});
+  return add;
+}
+
+// Cron tick: processa todas as bases automáticas ativas
+export async function syncTodasBasesAutomaticas() {
+  if (!hasDb()) return { ok: false, erro: 'sem DB' };
+  await ensureSchema();
+  const r = await query(
+    `SELECT id, nome, auto_sync, auto_sync_motivos, auto_sync_dias
+       FROM chat_bases
+      WHERE COALESCE(auto_sync,'') <> ''`
+  );
+  let total = 0;
+  for (const base of r.rows) {
+    try {
+      const n = await syncBaseAutomatica(base);
+      total += n;
+      if (n > 0) console.log('[bases/sync] base "' + base.nome + '" ganhou ' + n + ' lead(s)');
+    } catch (err) {
+      console.error('[bases/sync] falha base', base.id, err.message);
+    }
+  }
+  return { ok: true, bases: r.rowCount, adicionados: total };
 }
