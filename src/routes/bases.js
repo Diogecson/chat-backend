@@ -129,7 +129,9 @@ export default async function basesRoutes(fastify) {
     const auto_sync_motivos = Array.isArray(b.auto_sync_motivos)
       ? b.auto_sync_motivos.map(x => String(x || '').trim()).filter(Boolean).slice(0, 60)
       : [];
-    const auto_sync_dias = Math.max(1, Math.min(3650, Number(b.auto_sync_dias) || 90));
+    // 0 = sempre (sem limite temporal); senão clamp 1..3650
+    const diasIn = Number(b.auto_sync_dias);
+    const auto_sync_dias = (diasIn === 0) ? 0 : Math.max(1, Math.min(3650, diasIn || 90));
     if (!nome) return reply.code(400).send({ ok: false, erro: 'nome obrigatorio' });
     if (auto_sync && !auto_sync_motivos.length) {
       return reply.code(400).send({ ok: false, erro: 'Base automatica precisa de pelo menos 1 motivo' });
@@ -569,9 +571,15 @@ export async function syncBaseAutomatica(base) {
   if (!base || !base.auto_sync) return 0;
   const motivos = Array.isArray(base.auto_sync_motivos) ? base.auto_sync_motivos.filter(Boolean) : [];
   if (!motivos.length) return 0;
-  const dias = Math.max(1, Math.min(3650, Number(base.auto_sync_dias) || 90));
+  const diasRaw = Number(base.auto_sync_dias);
+  // 0 (ou negativo) = SEMPRE, sem limite temporal
+  const semLimite = !diasRaw || diasRaw <= 0;
+  const dias = semLimite ? 0 : Math.max(1, Math.min(3650, diasRaw));
   // Pega telefones das conversas finalizadas com os motivos escolhidos, na janela.
   // Normaliza pra 55+DDD+numero (igual normPhone), aceitando casos onde o banco guarda sem 55.
+  const filtroData = semLimite
+    ? ''
+    : `AND cd.finalizada_em >= NOW() - ($2 || ' days')::interval`;
   const sql = `
     WITH cands AS (
       SELECT DISTINCT
@@ -583,16 +591,19 @@ export async function syncBaseAutomatica(base) {
       FROM chat_conversa_dono cd
       WHERE cd.finalizada = true
         AND cd.motivo_fechamento = ANY($1::text[])
-        AND cd.finalizada_em >= NOW() - ($2 || ' days')::interval
+        ${filtroData}
     )
     INSERT INTO chat_bases_leads (base_id, telefone, nome)
-    SELECT $3, c.telefone, ''
+    SELECT ${semLimite ? '$2' : '$3'}, c.telefone, ''
     FROM cands c
     WHERE length(c.telefone) BETWEEN 12 AND 15
     ON CONFLICT (base_id, telefone) DO NOTHING
     RETURNING id
   `;
-  const r = await query(sql, [motivos, String(dias), Number(base.id)]);
+  const params = semLimite
+    ? [motivos, Number(base.id)]
+    : [motivos, String(dias), Number(base.id)];
+  const r = await query(sql, params);
   const add = r.rowCount || 0;
   // marca última sync
   await query(

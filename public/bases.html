@@ -384,9 +384,21 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
           <div style="font-size:.72rem;color:var(--muted);margin-top:4px">Marque os motivos que trazem o lead pra cá (ex: "NÃO RESPONDE", "SEM INTERESSE/ VALOR").</div>
         </div>
         <div class="field" style="margin-bottom:0">
-          <label class="label">Janela de tempo (últimos N dias)</label>
-          <input type="number" class="input" id="mbAutoDias" min="1" max="3650" value="90" style="max-width:140px">
-          <div style="font-size:.72rem;color:var(--muted);margin-top:4px">Só puxa chats finalizados nos últimos X dias. O sync roda a cada 15 min.</div>
+          <label class="label">Janela de tempo</label>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select class="select" id="mbAutoJanela" onchange="toggleJanelaCustom()" style="max-width:220px">
+              <option value="0">Sempre (todos os finalizados)</option>
+              <option value="7">Últimos 7 dias</option>
+              <option value="30">Últimos 30 dias</option>
+              <option value="60">Últimos 60 dias</option>
+              <option value="90" selected>Últimos 90 dias</option>
+              <option value="180">Últimos 180 dias</option>
+              <option value="365">Último ano</option>
+              <option value="custom">Personalizado…</option>
+            </select>
+            <input type="number" class="input" id="mbAutoDias" min="1" max="3650" value="90" style="max-width:120px;display:none" placeholder="dias">
+          </div>
+          <div style="font-size:.72rem;color:var(--muted);margin-top:4px"><b>Sempre</b>: todo chat já finalizado com os motivos acima entra na base (cada telefone só uma vez). O sync roda a cada 15 min.</div>
         </div>
       </div>
     </div>
@@ -691,7 +703,10 @@ function renderCabecalhoBase(){
   if (isAuto){
     const ultima = BASE_SEL.auto_sync_em ? new Date(BASE_SEL.auto_sync_em).toLocaleString('pt-BR') : '—';
     const motivos = (BASE_SEL.auto_sync_motivos||[]).length;
-    desc = (desc ? desc + ' · ' : '') + `${motivos} motivo(s) · últimos ${BASE_SEL.auto_sync_dias||90} dias · sync às ${ultima}`;
+    const janela = (BASE_SEL.auto_sync_dias === 0 || BASE_SEL.auto_sync_dias === '0')
+      ? 'sempre (todos)'
+      : `últimos ${BASE_SEL.auto_sync_dias||90} dias`;
+    desc = (desc ? desc + ' · ' : '') + `${motivos} motivo(s) · ${janela} · sync às ${ultima}`;
   }
   document.getElementById('baseDescricao').textContent = desc;
   document.getElementById('statTotal').querySelector('span').textContent = BASE_SEL.total;
@@ -747,7 +762,19 @@ function abrirModalBase(base){
   // Tipo (manual / treble_finalizados)
   const tipo = base && base.auto_sync ? base.auto_sync : '';
   document.querySelectorAll('input[name="mbTipo"]').forEach(r => { r.checked = (r.value === tipo); });
-  document.getElementById('mbAutoDias').value = base && base.auto_sync_dias ? base.auto_sync_dias : 90;
+  // Janela: 0=Sempre, ou valor fixo ou custom
+  const dias = base && base.auto_sync_dias != null ? Number(base.auto_sync_dias) : 90;
+  const presets = [0,7,30,60,90,180,365];
+  const sel = document.getElementById('mbAutoJanela');
+  if (presets.indexOf(dias) >= 0){
+    sel.value = String(dias);
+    document.getElementById('mbAutoDias').value = dias || 90;
+    document.getElementById('mbAutoDias').style.display = 'none';
+  } else {
+    sel.value = 'custom';
+    document.getElementById('mbAutoDias').value = dias;
+    document.getElementById('mbAutoDias').style.display = '';
+  }
   const motivosSel = base && Array.isArray(base.auto_sync_motivos) ? base.auto_sync_motivos : [];
   carregarMotivosNoModal(motivosSel);
   toggleBaseAuto();
@@ -759,6 +786,11 @@ function abrirModalBase(base){
 function toggleBaseAuto(){
   const tipo = (document.querySelector('input[name="mbTipo"]:checked')||{}).value || '';
   document.getElementById('mbAutoBox').style.display = tipo ? '' : 'none';
+}
+
+function toggleJanelaCustom(){
+  const sel = document.getElementById('mbAutoJanela').value;
+  document.getElementById('mbAutoDias').style.display = (sel === 'custom') ? '' : 'none';
 }
 
 async function carregarMotivosNoModal(selecionados){
@@ -794,7 +826,13 @@ async function salvarBase(){
   if (!nome){ toast('Nome é obrigatório', 'err'); return; }
   const auto_sync = (document.querySelector('input[name="mbTipo"]:checked')||{}).value || '';
   const motivos = Array.from(document.querySelectorAll('#mbMotivos input[type=checkbox]:checked')).map(c => c.value);
-  const auto_sync_dias = Math.max(1, Math.min(3650, parseInt(document.getElementById('mbAutoDias').value||'90', 10)));
+  const selJanela = document.getElementById('mbAutoJanela').value;
+  let auto_sync_dias;
+  if (selJanela === 'custom'){
+    auto_sync_dias = Math.max(1, Math.min(3650, parseInt(document.getElementById('mbAutoDias').value||'90', 10)));
+  } else {
+    auto_sync_dias = parseInt(selJanela, 10); // 0 = Sempre, ou preset
+  }
   if (auto_sync && !motivos.length){
     toast('Marque pelo menos 1 motivo', 'err'); return;
   }
