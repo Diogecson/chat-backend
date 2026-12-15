@@ -161,6 +161,46 @@ body,html{height:100%;margin:0;overflow:hidden;background:var(--bg);
 .sb-flt-etiqueta select{width:100%;padding:7px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fff;font-family:inherit;font-size:.8rem;color:var(--ink);outline:none;cursor:pointer;transition:.15s}
 .sb-flt-etiqueta select:focus{border-color:var(--meta)}
 .sb-flt-etiqueta select.active-filter{border-color:var(--meta);background:#eff6ff;font-weight:600}
+
+/* ===== MODO COMPACTO (header/filtros apertados pra sobrar espaço pros chats) ===== */
+.sb-toggle-compact{background:transparent;border:1.5px solid var(--line);color:var(--muted);width:34px;height:34px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;font-size:.95rem;transition:.15s;flex-shrink:0}
+.sb-toggle-compact:hover{border-color:#1877f2;color:#1877f2}
+body.sidebar-compact .sb-toggle-compact{background:#eff6ff;border-color:var(--meta);color:var(--meta)}
+body.sidebar-compact .sb-head{padding:8px 12px 6px}
+body.sidebar-compact .sb-titulo{font-size:.9rem}
+body.sidebar-compact .sb-conta-info{margin-top:0;font-size:.66rem}
+body.sidebar-compact .sb-head button[class*="sb-toggle"]{width:28px;height:28px;font-size:.82rem}
+body.sidebar-compact .sb-timers{padding:4px 10px 0;gap:4px}
+body.sidebar-compact .sb-timer{padding:3px 7px;gap:5px}
+body.sidebar-compact .sb-timer b{font-size:.76rem}
+body.sidebar-compact .sb-timer .lbl{font-size:.6rem;letter-spacing:.3px}
+body.sidebar-compact .sb-timer .tempo{font-size:.6rem}
+body.sidebar-compact .sb-filtros{padding:6px 10px 2px;gap:4px}
+body.sidebar-compact .sb-filtro{min-width:72px;padding:4px 8px;font-size:.64rem;gap:2px;border-width:1.5px}
+body.sidebar-compact .sb-filtro i{font-size:.85rem}
+body.sidebar-compact .sb-filtro .lbl{font-size:.64rem}
+body.sidebar-compact .sb-filtro .fbadge{font-size:.52rem;padding:0 5px}
+body.sidebar-compact .sb-flt-consultor,
+body.sidebar-compact .sb-flt-etiqueta{padding:3px 10px 0}
+body.sidebar-compact .sb-flt-consultor select,
+body.sidebar-compact .sb-flt-etiqueta select,
+body.sidebar-compact .sb-combo-trigger{padding:4px 9px !important;font-size:.72rem !important}
+body.sidebar-compact .sb-flt-periodo{padding:3px 10px 0}
+body.sidebar-compact .sb-flt-periodo input[type=date]{padding:4px 7px;font-size:.66rem}
+body.sidebar-compact .sb-flt-periodo-clear{width:22px;height:22px}
+/* Também compacta auto em tela baixa (zoom aumentado ou monitor pequeno) */
+@media (max-height: 760px){
+  .sb-head{padding:8px 12px 6px}
+  .sb-titulo{font-size:.92rem}
+  .sb-conta-info{font-size:.66rem;margin-top:0}
+  .sb-timers{padding:4px 10px 0}
+  .sb-timer{padding:4px 8px}
+  .sb-filtros{padding:6px 10px 2px}
+  .sb-filtro{min-width:80px;padding:5px 9px;font-size:.66rem}
+  .sb-flt-consultor,.sb-flt-etiqueta{padding:4px 10px 0}
+  .sb-flt-consultor select,.sb-flt-etiqueta select,.sb-combo-trigger{padding:5px 10px;font-size:.74rem}
+}
+
 .sb-flt-periodo{padding:6px 14px 0}
 .sb-flt-periodo-row{display:flex;align-items:center;gap:6px}
 .sb-flt-periodo input[type=date]{flex:1;min-width:0;padding:6px 8px;border:1.5px solid var(--line);border-radius:10px;background:#fff;font-family:inherit;font-size:.72rem;color:var(--ink);outline:none;transition:.15s}
@@ -1100,6 +1140,7 @@ body,html{height:100%;margin:0;overflow:hidden;background:var(--bg);
           <button class="sb-toggle-dist" id="btnStatusFila" data-feat="status_fila" onclick="toggleMinhaFila()" title="Entrar/sair da fila (round-robin)" style="width:auto;padding:0 10px;gap:5px"><span id="statusFilaDot" style="width:8px;height:8px;border-radius:50%;background:#94a3b8;display:inline-block;flex-shrink:0"></span><span id="statusFilaLbl" style="font-size:.7rem;font-weight:700;letter-spacing:.3px">—</span></button>
           <button class="sb-toggle-dist" id="btnNovoContato" data-feat="novo_contato" onclick="abrirNovoContatoModal()" title="Criar novo contato e enviar primeira mensagem" style="background:linear-gradient(135deg,#16a34a,#15803d);color:#fff;border-color:#15803d"><i class="bi bi-person-plus-fill"></i></button>
           <button class="sb-toggle-dist" id="btnDistToggle" data-feat="mass_dist" onclick="toggleDistMode()" title="Selecionar conversas em massa (distribuir/enviar)"><i class="bi bi-diagram-3"></i></button>
+          <button class="sb-toggle-compact" id="btnSbCompact" onclick="toggleSidebarCompact()" title="Modo compacto — aperta o topo pra sobrar mais espaço pros chats" aria-label="Modo compacto"><i class="bi bi-arrows-collapse" id="btnSbCompactIcon"></i></button>
           <button class="sb-toggle-filtros" onclick="toggleFiltrosMobile()" title="Mostrar/ocultar filtros" aria-label="Filtros"><i class="bi bi-sliders"></i></button>
         </div>
       </div>
@@ -4096,6 +4137,30 @@ function toggleFiltrosMobile(){
   wrap.classList.toggle('on');
   if(btn) btn.classList.toggle('on', wrap.classList.contains('on'));
 }
+
+// Modo compacto: aperta o header/filtros pra sobrar espaço vertical pros chats
+function aplicarSidebarCompact(on){
+  document.body.classList.toggle('sidebar-compact', !!on);
+  const ic = document.getElementById('btnSbCompactIcon');
+  if (ic){
+    ic.className = on ? 'bi bi-arrows-expand' : 'bi bi-arrows-collapse';
+  }
+  const btn = document.getElementById('btnSbCompact');
+  if (btn) btn.title = on
+    ? 'Modo compacto ligado — clique pra voltar ao normal'
+    : 'Modo compacto — aperta o topo pra sobrar mais espaço pros chats';
+}
+function toggleSidebarCompact(){
+  const novo = !document.body.classList.contains('sidebar-compact');
+  try { localStorage.setItem('chat_sidebar_compact', novo ? '1' : '0'); } catch(_){}
+  aplicarSidebarCompact(novo);
+}
+// Restaura ao carregar
+try {
+  if (localStorage.getItem('chat_sidebar_compact') === '1'){
+    document.addEventListener('DOMContentLoaded', () => aplicarSidebarCompact(true));
+  }
+} catch(_){}
 
 /* ============ DISTRIBUIÇÃO EM MASSA ============ */
 window.__DIST_MODE = false;
