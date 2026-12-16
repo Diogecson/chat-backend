@@ -209,6 +209,22 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
             </div>
           </div>
 
+          <!-- Seletor de distribuição: só admin vê -->
+          <div class="field" id="dsDistribWrap" style="display:none">
+            <label class="label">Distribuir para</label>
+            <select class="select" id="dsDistribModo" onchange="dsDistribTrocar()">
+              <option value="fila">Fila padrão (round-robin — distribui pra todos disponíveis)</option>
+              <option value="consultor">Consultor específico (fechado nele)</option>
+              <option value="grupo">Grupo de atendimento (aba Pesca — grupo disputa)</option>
+            </select>
+            <select class="select" id="dsDistribConsultor" style="margin-top:8px;display:none">
+              <option value="">— escolha o consultor —</option>
+            </select>
+            <select class="select" id="dsDistribGrupo" style="margin-top:8px;display:none">
+              <option value="">— escolha o grupo —</option>
+            </select>
+          </div>
+
           <div class="field">
             <label class="label">Conta remetente (Meta oficial)</label>
             <select class="select" id="dsConta" onchange="dsRefreshTpls()"><option value="">— carregando —</option></select>
@@ -577,9 +593,41 @@ document.getElementById('userLabel').textContent = USUARIO || '—';
   const el = document.getElementById('dsModoAviso');
   if (!el) return;
   if (USUARIO === 'admin') {
-    el.innerHTML = '<b>Modo distribuição:</b> você é <b>admin</b> — quando o lead responder, o chat entra na <b>fila padrão</b> (round-robin) e cai pro próximo consultor disponível. Limite de <b>1.000 leads por disparo</b>.';
+    el.innerHTML = '<b>Modo distribuição:</b> você é <b>admin</b> — escolha abaixo <b>pra quem</b> os leads vão (fila padrão, consultor específico ou grupo). Admin nunca recebe leads. Limite de <b>1.000 leads por disparo</b>.';
+    // Mostra o seletor e carrega atendentes/grupos
+    const wrap = document.getElementById('dsDistribWrap');
+    if (wrap) wrap.style.display = '';
+    carregarDistribListas();
   }
 })();
+
+async function carregarDistribListas(){
+  // Atendentes ativos (exceto admin)
+  try {
+    const r = await api('/chat-atendentes-list');
+    const sel = document.getElementById('dsDistribConsultor');
+    const arr = Array.isArray(r) ? r : (r.atendentes || r.rows || []);
+    const ativos = arr
+      .filter(a => (a.ativo === undefined || a.ativo === true || a.ativo === 't' || a.ativo === 1))
+      .filter(a => (a.usuario || '').toLowerCase() !== 'admin');
+    sel.innerHTML = '<option value="">— escolha o consultor —</option>' +
+      ativos.map(a => `<option value="${escHtml(a.usuario)}">${escHtml(a.nome || a.usuario)}</option>`).join('');
+  } catch(_){}
+  // Grupos
+  try {
+    const r = await api('/chat-grupos-list');
+    const sel = document.getElementById('dsDistribGrupo');
+    const arr = Array.isArray(r) ? r : (r.grupos || r.rows || []);
+    sel.innerHTML = '<option value="">— escolha o grupo —</option>' +
+      arr.map(g => `<option value="${g.id}">${escHtml(g.nome)} (${g.membros_count||g.total_membros||'—'} membros)</option>`).join('');
+  } catch(_){}
+}
+
+function dsDistribTrocar(){
+  const modo = document.getElementById('dsDistribModo').value;
+  document.getElementById('dsDistribConsultor').style.display = (modo === 'consultor') ? '' : 'none';
+  document.getElementById('dsDistribGrupo').style.display = (modo === 'grupo') ? '' : 'none';
+}
 function sair(){ localStorage.removeItem('chat_usuario'); localStorage.removeItem('chat_papel'); location.href='login.html'; }
 
 function toast(msg, tipo='ok'){
@@ -1407,6 +1455,22 @@ async function dispararBase(){
   btn.disabled = true;
   document.getElementById('btnDispararLabel').textContent = 'Disparando...';
 
+  // Admin pode escolher pra quem distribuir (fila / consultor / grupo)
+  let distribuir_para = '';
+  if (USUARIO === 'admin') {
+    const modo = document.getElementById('dsDistribModo').value;
+    if (modo === 'consultor') {
+      const u = document.getElementById('dsDistribConsultor').value;
+      if (!u){ toast('Escolha o consultor', 'err'); btn.disabled = false; document.getElementById('btnDispararLabel').textContent = 'Disparar agora'; return; }
+      distribuir_para = u;
+    } else if (modo === 'grupo') {
+      const g = document.getElementById('dsDistribGrupo').value;
+      if (!g){ toast('Escolha o grupo', 'err'); btn.disabled = false; document.getElementById('btnDispararLabel').textContent = 'Disparar agora'; return; }
+      distribuir_para = 'grupo:' + g;
+    }
+    // modo === 'fila' → distribuir_para='' (fila padrão)
+  }
+
   const r = await api('/chat-base-disparar', {
     base_id: BASE_SEL.id,
     quantidade,
@@ -1417,6 +1481,7 @@ async function dispararBase(){
     template_body_text,
     template_body_vars,
     pular_existentes,
+    distribuir_para,
   });
 
   btn.disabled = false;

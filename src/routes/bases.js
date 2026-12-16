@@ -419,9 +419,13 @@ export default async function basesRoutes(fastify) {
       `Base: ${baseNome} — ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`;
 
     // Regra de distribuição:
-    //  - admin dispara → dono='' (fila padrão: round-robin quando o lead responder)
+    //  - admin dispara → pode escolher distribuir_para:
+    //      '' (padrão)       → fila round-robin
+    //      '<username>'      → consultor específico (fechado nele)
+    //      'grupo:<id>'      → grupo de atendimento (pesca)
     //  - consultor dispara → dono=<usuario> (modo FECHADO: ele mesmo vira dono)
-    const donoFinal = (usuario === 'admin') ? '' : usuario;
+    const distribPara = String(b.distribuir_para || '').trim().toLowerCase();
+    const donoFinal = (usuario === 'admin') ? distribPara : usuario;
 
     const fakeReq = {
       body: {
