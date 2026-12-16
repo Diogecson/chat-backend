@@ -105,11 +105,8 @@ export default async function basesRoutes(fastify) {
              COALESCE((
                SELECT COUNT(DISTINCT l2.telefone)
                  FROM chat_bases_leads l2
-                 JOIN chat_conversa_dono cd ON cd.telefone = l2.telefone
-                 JOIN chat_motivos_fechamento mf ON mf.codigo = cd.motivo_fechamento
+                 JOIN chat_alunos_matriculados am ON am.telefone = l2.telefone
                 WHERE l2.base_id = b.id
-                  AND cd.finalizada = true
-                  AND mf.tipo = 'ganho'
              ), 0)::INT AS matriculas
         FROM chat_bases b
    LEFT JOIN chat_bases_leads l ON l.base_id = b.id

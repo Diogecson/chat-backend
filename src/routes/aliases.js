@@ -718,15 +718,9 @@ LIMIT 500`;
                COALESCE((
                  SELECT COUNT(DISTINCT dm.telefone)
                    FROM chat_disparos_msgs dm
-                   JOIN chat_conversa_dono cd
-                     ON cd.conta_id = c.conta_id AND cd.telefone = dm.telefone
-                   JOIN chat_motivos_fechamento mf
-                     ON mf.codigo = cd.motivo_fechamento
+                   JOIN chat_alunos_matriculados am ON am.telefone = dm.telefone
                   WHERE dm.campanha_id = c.codigo
                     AND dm.status = 'enviado'
-                    AND cd.finalizada = true
-                    AND mf.tipo = 'ganho'
-                    AND COALESCE(cd.finalizada_em, cd.atualizado_em) >= c.criado_em
                ), 0)::INT AS matriculas_count,
                COALESCE((
                  SELECT COUNT(DISTINCT dm.telefone)
