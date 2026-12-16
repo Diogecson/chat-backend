@@ -317,12 +317,13 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
           <th>Campanha</th>
           <th style="width:110px">Status</th>
           <th style="width:120px">Progresso</th>
+          <th style="width:85px;text-align:center" title="Leads que responderam (inbound depois do disparo)">Resp.</th>
           <th style="width:80px;text-align:center" title="Matrículas (motivo tipo ganho)">Matr.</th>
           <th style="width:80px;text-align:center" title="Perdas (motivo tipo perda)">Perdas</th>
           <th style="width:80px;text-align:center" title="Taxa de conversão sobre enviadas">Conv.</th>
           <th style="width:70px"></th>
         </tr></thead>
-        <tbody id="tblCampanhas"><tr><td colspan="7" class="empty"><i class="bi bi-inbox"></i>Carregando…</td></tr></tbody>
+        <tbody id="tblCampanhas"><tr><td colspan="8" class="empty"><i class="bi bi-inbox"></i>Carregando…</td></tr></tbody>
       </table>
     </div>
   </div>
@@ -791,7 +792,7 @@ async function carregarCampanhas(){
       camps = camps.filter(c => _isContaPermitidaDisparos(c.conta_id, perm));
     }
     if(!camps.length){
-      tbody.innerHTML = '<tr><td colspan="7" class="empty"><i class="bi bi-inbox"></i>Nenhuma campanha '+(contaFiltro?'dessa conta.':'ainda.')+'</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" class="empty"><i class="bi bi-inbox"></i>Nenhuma campanha '+(contaFiltro?'dessa conta.':'ainda.')+'</td></tr>';
       return;
     }
     // Mapa id->nome pra decorar as linhas
@@ -804,7 +805,9 @@ async function carregarCampanhas(){
       const pulados = Number(c.pulados_count||0);
       const matriculas = Number(c.matriculas_count||0);
       const perdas = Number(c.perdas_count||0);
+      const respondeu = Number(c.respondeu||0);
       const pct = total ? Math.round(((enviadas+falharam)/total)*100) : 0;
+      const respPct = enviadas > 0 ? ((respondeu/enviadas)*100).toFixed(1) : '0';
       const convPct = enviadas > 0 ? ((matriculas/enviadas)*100).toFixed(1) : '0';
       const dt = new Date(c.criado_em||Date.now()).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
       const podeCanc = ['agendado','em_andamento','pausado'].includes(c.status);
@@ -825,6 +828,7 @@ async function carregarCampanhas(){
         : '';
       const corMat = matriculas > 0 ? '#16a34a' : '#94a3b8';
       const corPerda = perdas > 0 ? '#dc2626' : '#94a3b8';
+      const corResp = respondeu > 0 ? '#2563eb' : '#94a3b8';
       const corConv = Number(convPct) >= 5 ? '#16a34a' : (Number(convPct) >= 1 ? '#c78100' : '#94a3b8');
       const contaNomeLn = nomeConta[c.conta_id] || c.conta_id || '—';
       return `<tr>
@@ -838,6 +842,7 @@ async function carregarCampanhas(){
           <div style="font-size:.75rem"><strong>${enviadas+falharam}/${total}</strong> ${falharam?`<span style="color:var(--err)">· ${falharam} erro</span>`:''}</div>
           <div class="progress"><div class="progress-fill" style="width:${pct}%"></div></div>
         </td>
+        <td style="text-align:center;font-weight:700;color:${corResp}" title="${respondeu} responderam / ${enviadas} enviadas (${respPct}%)"><i class="bi bi-chat-dots-fill" style="font-size:.85rem"></i> ${respondeu}<div style="font-size:.65rem;color:#94a3b8;font-weight:500">${respPct}%</div></td>
         <td style="text-align:center;font-weight:700;color:${corMat}"><i class="bi bi-mortarboard-fill" style="font-size:.85rem"></i> ${matriculas}</td>
         <td style="text-align:center;font-weight:700;color:${corPerda}"><i class="bi bi-x-circle-fill" style="font-size:.85rem"></i> ${perdas}</td>
         <td style="text-align:center;font-weight:700;color:${corConv}">${convPct}%</td>
@@ -846,7 +851,7 @@ async function carregarCampanhas(){
     }).join('');
     window.__camps_cache = camps;
   }catch(e){
-    tbody.innerHTML = '<tr><td colspan="7" class="empty" style="color:var(--err)"><i class="bi bi-exclamation-triangle"></i>Erro: '+escapeHtml(e.message)+'</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="empty" style="color:var(--err)"><i class="bi bi-exclamation-triangle"></i>Erro: '+escapeHtml(e.message)+'</td></tr>';
   }
 }
 

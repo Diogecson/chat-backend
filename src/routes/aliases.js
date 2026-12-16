@@ -693,11 +693,58 @@ LIMIT 500`;
       } catch (_) {}
 
       const conta_id = req.query?.conta_id || req.body?.conta_id;
+      // Subqueries:
+      //  - respondeu       = DISTINCT telefones com inbound depois do disparo
+      //  - matriculas_count = conversas finalizadas com motivo tipo='ganho' apos o disparo
+      //  - perdas_count     = conversas finalizadas com motivo tipo='perdido' apos o disparo
+      //  - pulados_count    = jsonb_array_length do pulados_json (telefones ignorados por ja ter chat)
+      const baseSql = `
+        SELECT c.codigo, c.nome, c.conta_id, c.total_msgs, c.enviadas, c.falharam,
+               c.status, c.criado_em, c.atendente, c.dono,
+               c.template_name, c.template_language,
+               c.pulados_json,
+               COALESCE(jsonb_array_length(c.pulados_json), 0)::INT AS pulados_count,
+               COALESCE((
+                 SELECT COUNT(DISTINCT dm.telefone)
+                   FROM chat_disparos_msgs dm
+                   JOIN chat_mensagens m
+                     ON m.conta_id = c.conta_id
+                    AND m.telefone = dm.telefone
+                    AND m.direcao  = 'in'
+                    AND m.timestamp > c.criado_em
+                  WHERE dm.campanha_id = c.codigo
+                    AND dm.status = 'enviado'
+               ), 0)::INT AS respondeu,
+               COALESCE((
+                 SELECT COUNT(DISTINCT dm.telefone)
+                   FROM chat_disparos_msgs dm
+                   JOIN chat_conversa_dono cd
+                     ON cd.conta_id = c.conta_id AND cd.telefone = dm.telefone
+                   JOIN chat_motivos_fechamento mf
+                     ON mf.codigo = cd.motivo_fechamento
+                  WHERE dm.campanha_id = c.codigo
+                    AND dm.status = 'enviado'
+                    AND cd.finalizada = true
+                    AND mf.tipo = 'ganho'
+                    AND COALESCE(cd.finalizada_em, cd.atualizado_em) >= c.criado_em
+               ), 0)::INT AS matriculas_count,
+               COALESCE((
+                 SELECT COUNT(DISTINCT dm.telefone)
+                   FROM chat_disparos_msgs dm
+                   JOIN chat_conversa_dono cd
+                     ON cd.conta_id = c.conta_id AND cd.telefone = dm.telefone
+                   JOIN chat_motivos_fechamento mf
+                     ON mf.codigo = cd.motivo_fechamento
+                  WHERE dm.campanha_id = c.codigo
+                    AND dm.status = 'enviado'
+                    AND cd.finalizada = true
+                    AND mf.tipo = 'perdido'
+                    AND COALESCE(cd.finalizada_em, cd.atualizado_em) >= c.criado_em
+               ), 0)::INT AS perdas_count
+          FROM chat_disparos c`;
       const sql = conta_id
-        ? `SELECT codigo, nome, conta_id, total_msgs, enviadas, falharam, status, criado_em, atendente, dono, template_name, template_language
-           FROM chat_disparos WHERE conta_id = $1 ORDER BY criado_em DESC LIMIT 100`
-        : `SELECT codigo, nome, conta_id, total_msgs, enviadas, falharam, status, criado_em, atendente, dono, template_name, template_language
-           FROM chat_disparos ORDER BY criado_em DESC LIMIT 100`;
+        ? `${baseSql} WHERE c.conta_id = $1 ORDER BY c.criado_em DESC LIMIT 100`
+        : `${baseSql} ORDER BY c.criado_em DESC LIMIT 100`;
       const res = await query(sql, conta_id ? [conta_id] : []);
       return { ok: true, campanhas: res.rows };
     } catch (err) {
