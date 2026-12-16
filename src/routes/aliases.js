@@ -738,7 +738,7 @@ LIMIT 500`;
                   WHERE dm.campanha_id = c.codigo
                     AND dm.status = 'enviado'
                     AND cd.finalizada = true
-                    AND mf.tipo = 'perdido'
+                    AND mf.tipo = 'perda'
                     AND COALESCE(cd.finalizada_em, cd.atualizado_em) >= c.criado_em
                ), 0)::INT AS perdas_count
           FROM chat_disparos c`;
