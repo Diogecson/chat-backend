@@ -41,6 +41,8 @@ async function ensureSchema() {
     await query(`ALTER TABLE chat_bases ADD COLUMN IF NOT EXISTS auto_sync_dias INT DEFAULT 90`).catch(()=>{});
     await query(`ALTER TABLE chat_bases ADD COLUMN IF NOT EXISTS auto_sync_em TIMESTAMPTZ`).catch(()=>{});
     await query(`ALTER TABLE chat_bases ADD COLUMN IF NOT EXISTS auto_sync_total INT DEFAULT 0`).catch(()=>{});
+    // Limite por disparo por base (0 = usa o teto global LIMITE_POR_DISPARO = 1000)
+    await query(`ALTER TABLE chat_bases ADD COLUMN IF NOT EXISTS limite_por_disparo INT DEFAULT 0`).catch(()=>{});
 
     await query(`
       CREATE TABLE IF NOT EXISTS chat_bases_leads (
@@ -96,6 +98,7 @@ export default async function basesRoutes(fastify) {
              COALESCE(b.auto_sync_dias, 90)     AS auto_sync_dias,
              b.auto_sync_em,
              COALESCE(b.auto_sync_total, 0)     AS auto_sync_total,
+             COALESCE(b.limite_por_disparo, 0)  AS limite_por_disparo,
              COALESCE(COUNT(l.id)::INT, 0)                                                AS total,
              COALESCE(COUNT(l.id) FILTER (WHERE l.consumido_em IS NULL)::INT, 0)          AS disponiveis,
              COALESCE(COUNT(l.id) FILTER (WHERE l.consumido_em IS NOT NULL)::INT, 0)      AS consumidos
@@ -132,6 +135,9 @@ export default async function basesRoutes(fastify) {
     // 0 = sempre (sem limite temporal); senão clamp 1..3650
     const diasIn = Number(b.auto_sync_dias);
     const auto_sync_dias = (diasIn === 0) ? 0 : Math.max(1, Math.min(3650, diasIn || 90));
+    // Limite por disparo da base (0 = usa teto global 1000; senão clamp 1..1000)
+    const limIn = Number(b.limite_por_disparo);
+    const limite_por_disparo = (!limIn || limIn <= 0) ? 0 : Math.max(1, Math.min(LIMITE_POR_DISPARO, limIn));
     if (!nome) return reply.code(400).send({ ok: false, erro: 'nome obrigatorio' });
     if (auto_sync && !auto_sync_motivos.length) {
       return reply.code(400).send({ ok: false, erro: 'Base automatica precisa de pelo menos 1 motivo' });
@@ -139,9 +145,10 @@ export default async function basesRoutes(fastify) {
     if (id) {
       const upd = await query(
         `UPDATE chat_bases SET nome=$2, descricao=$3, conta_id=$4,
-                               auto_sync=$5, auto_sync_motivos=$6, auto_sync_dias=$7
-         WHERE id=$1 RETURNING id, nome, descricao, auto_sync, auto_sync_motivos, auto_sync_dias`,
-        [id, nome, descricao, conta_id, auto_sync, auto_sync_motivos, auto_sync_dias]
+                               auto_sync=$5, auto_sync_motivos=$6, auto_sync_dias=$7,
+                               limite_por_disparo=$8
+         WHERE id=$1 RETURNING id, nome, descricao, auto_sync, auto_sync_motivos, auto_sync_dias, limite_por_disparo`,
+        [id, nome, descricao, conta_id, auto_sync, auto_sync_motivos, auto_sync_dias, limite_por_disparo]
       );
       if (!upd.rowCount) return reply.code(404).send({ ok: false, erro: 'base nao encontrada' });
       return { ok: true, base: upd.rows[0] };
@@ -149,10 +156,11 @@ export default async function basesRoutes(fastify) {
     try {
       const ins = await query(
         `INSERT INTO chat_bases (nome, descricao, conta_id, criado_por,
-                                 auto_sync, auto_sync_motivos, auto_sync_dias)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)
-         RETURNING id, nome, descricao, conta_id, auto_sync, auto_sync_motivos, auto_sync_dias`,
-        [nome, descricao, conta_id, criado_por, auto_sync, auto_sync_motivos, auto_sync_dias]
+                                 auto_sync, auto_sync_motivos, auto_sync_dias,
+                                 limite_por_disparo)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+         RETURNING id, nome, descricao, conta_id, auto_sync, auto_sync_motivos, auto_sync_dias, limite_por_disparo`,
+        [nome, descricao, conta_id, criado_por, auto_sync, auto_sync_motivos, auto_sync_dias, limite_por_disparo]
       );
       return { ok: true, base: ins.rows[0] };
     } catch (e) {
@@ -363,6 +371,16 @@ export default async function basesRoutes(fastify) {
     if (!usuario) return reply.code(400).send({ ok: false, erro: 'usuario obrigatorio' });
     if (!conta_id) return reply.code(400).send({ ok: false, erro: 'conta_id obrigatorio' });
     if (!template_name) return reply.code(400).send({ ok: false, erro: 'template_name obrigatorio' });
+
+    // Respeita limite_por_disparo da base (se > 0, sobrepõe o teto global)
+    const limBase = await query(
+      `SELECT COALESCE(limite_por_disparo, 0) AS lim FROM chat_bases WHERE id=$1`,
+      [base_id]
+    );
+    const limiteBase = limBase.rows[0] ? Number(limBase.rows[0].lim) : 0;
+    if (limiteBase > 0 && quantidade > limiteBase) {
+      quantidade = limiteBase;
+    }
 
     // 1) Reserva N leads disponíveis — SELECT ... FOR UPDATE SKIP LOCKED
     //    + marca consumido_em pra bloquear outros disparos concorrentes.

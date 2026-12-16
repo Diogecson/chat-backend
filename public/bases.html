@@ -353,6 +353,12 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
         <select class="select" id="mbConta"><option value="">— Qualquer conta —</option></select>
       </div>
 
+      <div class="field">
+        <label class="label">Limite por disparo (1–1000)</label>
+        <input type="number" class="input" id="mbLimite" min="0" max="1000" step="1" placeholder="0 = sem limite extra (usa o teto 1000)" style="max-width:220px">
+        <div style="font-size:.72rem;color:var(--muted);margin-top:4px">Máximo de leads que podem ser disparados por rodada nessa base. <b>0</b> ou vazio = sem limite extra (até 1000). Ex.: deixe 100 pra forçar o consultor a disparar aos poucos.</div>
+      </div>
+
       <!-- Tipo de base: manual ou automática -->
       <div class="field" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
         <label class="label">Tipo de base</label>
@@ -718,8 +724,9 @@ function renderCabecalhoBase(){
   // Botão "Adicionar leads" é escondido em base automática (lista se popula sozinha)
   const btnUp = document.querySelector('button[onclick="abrirModalUpload()"]');
   if (btnUp) btnUp.style.display = isAuto ? 'none' : '';
-  // Ajusta slider ao máximo disponível
-  const max = Math.min(BASE_SEL.disponiveis||0, 1000);
+  // Ajusta slider ao máximo disponível (respeitando limite_por_disparo da base)
+  const limiteBase = Number(BASE_SEL.limite_por_disparo||0) || 1000;
+  const max = Math.min(BASE_SEL.disponiveis||0, Math.min(limiteBase, 1000));
   const sl = document.getElementById('dsQtdSlider');
   const inp = document.getElementById('dsQtdInput');
   sl.max = Math.max(1, max);
@@ -728,7 +735,10 @@ function renderCabecalhoBase(){
   dsSyncQtd('input');
   const avisoEl = document.getElementById('dsLimiteMsg');
   if (max < 1000 && max > 0){
-    avisoEl.textContent = `⚠️ Só há ${max} disponíveis nessa base`;
+    const porLimite = limiteBase < 1000 && (BASE_SEL.disponiveis||0) > limiteBase;
+    avisoEl.textContent = porLimite
+      ? `⚠️ Limite da base: ${limiteBase} por disparo (há ${BASE_SEL.disponiveis} disponíveis)`
+      : `⚠️ Só há ${max} disponíveis nessa base`;
     avisoEl.style.display = '';
   } else if (max === 0){
     avisoEl.textContent = `⚠️ Base sem leads disponíveis — adicione ou resete`;
@@ -759,6 +769,7 @@ function abrirModalBase(base){
   document.getElementById('mbNome').value = base ? base.nome : '';
   document.getElementById('mbDescricao').value = base ? (base.descricao||'') : '';
   document.getElementById('mbConta').value = base ? (base.conta_id||'') : '';
+  document.getElementById('mbLimite').value = base && base.limite_por_disparo ? base.limite_por_disparo : '';
   // Tipo (manual / treble_finalizados)
   const tipo = base && base.auto_sync ? base.auto_sync : '';
   document.querySelectorAll('input[name="mbTipo"]').forEach(r => { r.checked = (r.value === tipo); });
@@ -849,9 +860,11 @@ async function salvarBase(){
   if (auto_sync && !motivos.length){
     toast('Marque pelo menos 1 motivo', 'err'); return;
   }
+  const limite_por_disparo = Math.max(0, Math.min(1000, parseInt(document.getElementById('mbLimite').value||'0', 10) || 0));
   const r = await api('/chat-base-save', {
     id, nome, descricao, conta_id, usuario: USUARIO,
     auto_sync, auto_sync_motivos: motivos, auto_sync_dias,
+    limite_por_disparo,
   });
   if (!r.ok){ toast(r.erro||'falha ao salvar', 'err'); return; }
   toast(id ? 'Base atualizada' : 'Base criada');

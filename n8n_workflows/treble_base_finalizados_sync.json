@@ -1,0 +1,148 @@
+{
+  "name": "Base Treble Finalizados — sync",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "minutes", "minutesInterval": 15 }
+          ]
+        }
+      },
+      "name": "A cada 15 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-960, 1800],
+      "id": "a1a1a1a1-aaaa-4aaa-aaaa-aaaaaaaaaaaa"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ======= AJUSTE AQUI =======\nconst BASE_ID = 1;\nconst TAGS = ['NAO RESPONDE', 'SEM INTERESSE/ VALOR'];\nconst DIAS = 0;\n\nconst CHATBACKEND_URL = 'https://SEU-CHATBACKEND.easypanel.host/webhook/chat-base-sync-externo';\nconst BASE_SYNC_TOKEN = '';\n\nconst TREBLE = {\n  host: 'COLE_O_HOST_AQUI',\n  usuario: 'COLE_O_USUARIO_AQUI',\n  senha: 'COLE_A_SENHA_AQUI',\n  db: 'treble_client_analytics'\n};\n// ===========================\n\nconst tagsSql = TAGS.map(t => \"'\" + String(t).replace(/'/g, \"''\") + \"'\").join(',');\nconst filtroData = DIAS > 0 ? `AND finished_at >= now() - INTERVAL ${DIAS} DAY` : '';\nconst sql = `\nSELECT DISTINCT toString(contact_wa_id) AS telefone\nFROM fact_agent_conversations\nWHERE status = 'finished'\n  AND tag_name IN (${tagsSql})\n  AND contact_wa_id IS NOT NULL\n  ${filtroData}\nFORMAT JSON\n`.trim();\n\nreturn [{ json: {\n  base_id: BASE_ID,\n  token: BASE_SYNC_TOKEN,\n  chatbackend_url: CHATBACKEND_URL,\n  host: TREBLE.host,\n  usuario: TREBLE.usuario,\n  senha: TREBLE.senha,\n  db: TREBLE.db,\n  sql\n} }];\n"
+      },
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-736, 1800],
+      "id": "b2b2b2b2-bbbb-4bbb-bbbb-bbbbbbbbbbbb"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://{{ $json.host }}:8443/",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "database", "value": "={{ $json.db }}" }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-ClickHouse-User", "value": "={{ $json.usuario }}" },
+            { "name": "X-ClickHouse-Key", "value": "={{ $json.senha }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "text/plain",
+        "body": "={{ $json.sql }}",
+        "options": {
+          "response": { "response": { "responseFormat": "json" } },
+          "timeout": 60000
+        }
+      },
+      "name": "Consulta Treble",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-512, 1800],
+      "id": "c3c3c3c3-cccc-4ccc-cccc-cccccccccccc"
+    },
+    {
+      "parameters": {
+        "jsCode": "const corpo = $input.first().json;\nconst cfg = $('Config').first().json;\n\nconst linhas = Array.isArray(corpo.data) ? corpo.data : [];\nconst seen = new Set();\nconst tels = [];\nfor (const x of linhas) {\n  let d = String(x.telefone || '').replace(/\\D/g, '');\n  if (!d) continue;\n  if (d.length === 10 || d.length === 11) d = '55' + d;\n  if (d.length < 12 || d.length > 15) continue;\n  if (seen.has(d)) continue;\n  seen.add(d);\n  tels.push(d);\n}\n\nif (!tels.length) {\n  return [{ json: { aviso: 'Treble nao devolveu telefones no periodo com as tags escolhidas.', skip: true } }];\n}\n\nreturn [{ json: {\n  chatbackend_url: cfg.chatbackend_url,\n  base_id: cfg.base_id,\n  token: cfg.token,\n  telefones: tels\n} }];\n"
+      },
+      "name": "Preparar POST",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-288, 1800],
+      "id": "d4d4d4d4-dddd-4ddd-dddd-dddddddddddd"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-skip",
+              "leftValue": "={{ $json.skip ? 'sim' : 'nao' }}",
+              "rightValue": "nao",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "Tem telefone?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [-64, 1800],
+      "id": "e5e5e5e5-eeee-4eee-eeee-eeeeeeeeeeee"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.chatbackend_url }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { base_id: $json.base_id, token: $json.token, telefones: $json.telefones } }}",
+        "options": {
+          "response": { "response": { "responseFormat": "json" } },
+          "timeout": 60000
+        }
+      },
+      "name": "POST ChatBackend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [160, 1744],
+      "id": "f6f6f6f6-ffff-4fff-ffff-ffffffffffff"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nreturn [{ json: { sucesso: r.ok === true, recebidos: r.recebidos, validos: r.validos, adicionados: r.adicionados, erro: r.erro || '' } }];\n"
+      },
+      "name": "Log",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [384, 1744],
+      "id": "a7a7a7a7-aaaa-4aaa-bbbb-cccccccccccc"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { aviso: $json.aviso || 'Nada a enviar.' } }];\n"
+      },
+      "name": "Nada a enviar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [160, 1920],
+      "id": "a8a8a8a8-aaaa-4aaa-bbbb-dddddddddddd"
+    }
+  ],
+  "connections": {
+    "A cada 15 min": { "main": [[{ "node": "Config", "type": "main", "index": 0 }]] },
+    "Config": { "main": [[{ "node": "Consulta Treble", "type": "main", "index": 0 }]] },
+    "Consulta Treble": { "main": [[{ "node": "Preparar POST", "type": "main", "index": 0 }]] },
+    "Preparar POST": { "main": [[{ "node": "Tem telefone?", "type": "main", "index": 0 }]] },
+    "Tem telefone?": {
+      "main": [
+        [{ "node": "POST ChatBackend", "type": "main", "index": 0 }],
+        [{ "node": "Nada a enviar", "type": "main", "index": 0 }]
+      ]
+    },
+    "POST ChatBackend": { "main": [[{ "node": "Log", "type": "main", "index": 0 }]] }
+  },
+  "pinData": {},
+  "meta": { "instanceId": "chatbackend-base-treble-sync" }
+}
