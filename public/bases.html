@@ -203,7 +203,7 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
         <div id="tab-disparar">
           <div class="badge-info" style="margin-bottom:14px">
             <i class="bi bi-shield-check"></i>
-            <div>
+            <div id="dsModoAviso">
               <b>Modo fechado:</b> o consultor que disparar fica como dono da conversa. Quando o lead responder, cai direto pra você — ninguém mais disputa.
               Limite de <b>1.000 leads por disparo</b>.
             </div>
@@ -571,6 +571,15 @@ const PAPEL = (localStorage.getItem('chat_papel')||'').toUpperCase();
 const CONTAS_PERMITIDAS = localStorage.getItem('chat_contas_permitidas')||'__all__';
 const BASE = '/webhook';
 document.getElementById('userLabel').textContent = USUARIO || '—';
+
+// Aviso do modo muda se for admin (distribui pra fila) ou consultor (fechado em si)
+(function ajustarAvisoModo(){
+  const el = document.getElementById('dsModoAviso');
+  if (!el) return;
+  if (USUARIO === 'admin') {
+    el.innerHTML = '<b>Modo distribuição:</b> você é <b>admin</b> — quando o lead responder, o chat entra na <b>fila padrão</b> (round-robin) e cai pro próximo consultor disponível. Limite de <b>1.000 leads por disparo</b>.';
+  }
+})();
 function sair(){ localStorage.removeItem('chat_usuario'); localStorage.removeItem('chat_papel'); location.href='login.html'; }
 
 function toast(msg, tipo='ok'){

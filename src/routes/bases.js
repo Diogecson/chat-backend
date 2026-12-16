@@ -418,6 +418,11 @@ export default async function basesRoutes(fastify) {
     const nome_campanha = String(b.nome_campanha || '').trim() ||
       `Base: ${baseNome} — ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`;
 
+    // Regra de distribuição:
+    //  - admin dispara → dono='' (fila padrão: round-robin quando o lead responder)
+    //  - consultor dispara → dono=<usuario> (modo FECHADO: ele mesmo vira dono)
+    const donoFinal = (usuario === 'admin') ? '' : usuario;
+
     const fakeReq = {
       body: {
         conta_id,
@@ -429,7 +434,7 @@ export default async function basesRoutes(fastify) {
         quando_agendar: null,
         atendente: usuario,
         usuario,
-        dono: usuario, // ← modo FECHADO: consultor é dono (pesca_consultor)
+        dono: donoFinal, // admin → fila padrão; consultor → fechado em si
         pular_existentes: !!b.pular_existentes,
         destinatarios,
       }
