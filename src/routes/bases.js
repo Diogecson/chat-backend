@@ -101,7 +101,16 @@ export default async function basesRoutes(fastify) {
              COALESCE(b.limite_por_disparo, 0)  AS limite_por_disparo,
              COALESCE(COUNT(l.id)::INT, 0)                                                AS total,
              COALESCE(COUNT(l.id) FILTER (WHERE l.consumido_em IS NULL)::INT, 0)          AS disponiveis,
-             COALESCE(COUNT(l.id) FILTER (WHERE l.consumido_em IS NOT NULL)::INT, 0)      AS consumidos
+             COALESCE(COUNT(l.id) FILTER (WHERE l.consumido_em IS NOT NULL)::INT, 0)      AS consumidos,
+             COALESCE((
+               SELECT COUNT(DISTINCT l2.telefone)
+                 FROM chat_bases_leads l2
+                 JOIN chat_conversa_dono cd ON cd.telefone = l2.telefone
+                 JOIN chat_motivos_fechamento mf ON mf.codigo = cd.motivo_fechamento
+                WHERE l2.base_id = b.id
+                  AND cd.finalizada = true
+                  AND mf.tipo = 'ganho'
+             ), 0)::INT AS matriculas
         FROM chat_bases b
    LEFT JOIN chat_bases_leads l ON l.base_id = b.id
        ${where.length ? 'WHERE ' + where.join(' AND ') : ''}

@@ -178,6 +178,7 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
             <span class="tag-chip" id="statTotal"><i class="bi bi-list-ol"></i> <span>0</span> total</span>
             <span class="tag-chip" style="background:#dcfce7;color:#166534" id="statDisp"><i class="bi bi-lightning-charge-fill"></i> <span>0</span> disponíveis</span>
             <span class="tag-chip" style="background:#f0f2f7;color:#7b8aa0" id="statCons"><i class="bi bi-check-circle"></i> <span>0</span> já disparados</span>
+            <span class="tag-chip" style="background:#dcfce7;color:#14532d;display:none" id="statMat" title="Matrículas desta base (motivo tipo ganho)"><i class="bi bi-mortarboard-fill"></i> <span>0</span> matrículas</span>
           </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -725,6 +726,7 @@ function renderListaBases(){
         <span><b>${b.total}</b> total</span>
         <span class="disp">${b.disponiveis} disp.</span>
         <span class="cons">${b.consumidos} enviados</span>
+        ${b.matriculas > 0 ? `<span style="color:#16a34a;font-weight:700" title="Matrículas desta base (motivo tipo ganho)"><i class="bi bi-mortarboard-fill"></i> ${b.matriculas}</span>` : ''}
       </div>
     </div>
   `;
@@ -775,6 +777,10 @@ function renderCabecalhoBase(){
   document.getElementById('statTotal').querySelector('span').textContent = BASE_SEL.total;
   document.getElementById('statDisp').querySelector('span').textContent = BASE_SEL.disponiveis;
   document.getElementById('statCons').querySelector('span').textContent = BASE_SEL.consumidos;
+  const statMat = document.getElementById('statMat');
+  const nMat = Number(BASE_SEL.matriculas || 0);
+  statMat.querySelector('span').textContent = nMat;
+  statMat.style.display = nMat > 0 ? '' : 'none';
   // Botão "Sincronizar agora" só nas automáticas
   const btnSync = document.getElementById('btnBaseSyncAgora');
   if (btnSync) btnSync.style.display = isAuto ? '' : 'none';
