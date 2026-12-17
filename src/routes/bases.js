@@ -593,7 +593,7 @@ export default async function basesRoutes(fastify) {
     await ensureSchema();
     const usuario = String(req.query?.usuario || '').trim().toLowerCase();
     const ehAdmin = String(req.query?.admin || '') === '1';
-    const filtroDono = ehAdmin ? '' : `AND b.dono=$1`;
+    const filtroDono = ehAdmin ? '' : `AND LOWER(COALESCE(b.criado_por,''))=$1`;
     const params = ehAdmin ? [] : [usuario];
 
     const geral = await query(
@@ -610,7 +610,7 @@ export default async function basesRoutes(fastify) {
     );
 
     const bases = await query(
-      `SELECT b.id, b.nome, b.dono,
+      `SELECT b.id, b.nome, b.criado_por AS dono,
               (SELECT COUNT(*)::INT FROM chat_bases_leads WHERE base_id=b.id) AS total,
               COALESCE((
                 SELECT COUNT(DISTINCT l2.telefone)
