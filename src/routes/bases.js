@@ -556,29 +556,54 @@ export default async function basesRoutes(fastify) {
     const base_id = Number(req.query?.base_id);
     if (!base_id) return reply.code(400).send({ ok: false, erro: 'base_id obrigatorio' });
     const r = await query(
-      `SELECT l.telefone,
+      `WITH dono AS (
+         SELECT DISTINCT ON (telefone) telefone, LOWER(atendente) AS atendente
+           FROM chat_conversa_dono
+          ORDER BY telefone, atribuido_em DESC NULLS LAST
+       )
+       SELECT l.telefone,
               COALESCE(NULLIF(am.nome,''), NULLIF(l.nome,''), '') AS nome,
               am.curso,
               am.polo,
               am.atualizado_em,
-              l.consumido_por AS consultor,
+              -- consultor = dono atual da conversa (fecho); se não, quem disparou
+              COALESCE(
+                NULLIF(d.atendente, ''),
+                NULLIF(LOWER(l.consumido_por), '')
+              ) AS consultor,
+              l.consumido_por AS disparou,
               l.campanha_codigo,
               l.consumido_em
          FROM chat_bases_leads l
          JOIN chat_alunos_matriculados am ON am.telefone = l.telefone
+    LEFT JOIN dono d ON d.telefone = l.telefone
         WHERE l.base_id = $1
      ORDER BY am.atualizado_em DESC NULLS LAST, l.consumido_em DESC NULLS LAST
         LIMIT 2000`,
       [base_id]
     );
     // Ranking de consultores dessa base
+    //   Regra: quem FECHOU a conversa (dono atual em chat_conversa_dono),
+    //   não quem só disparou. Fallback: consumido_por se não houver dono.
+    //   Ignora 'admin' e vazio.
     const rk = await query(
-      `SELECT COALESCE(NULLIF(l.consumido_por,''), '—') AS consultor,
+      `WITH dono AS (
+         SELECT DISTINCT ON (telefone) telefone, LOWER(atendente) AS atendente
+           FROM chat_conversa_dono
+          ORDER BY telefone, atribuido_em DESC NULLS LAST
+       )
+       SELECT COALESCE(
+                NULLIF(d.atendente, ''),
+                NULLIF(LOWER(l.consumido_por), '')
+              ) AS consultor,
               COUNT(DISTINCT l.telefone)::INT AS matriculas
          FROM chat_bases_leads l
          JOIN chat_alunos_matriculados am ON am.telefone = l.telefone
+    LEFT JOIN dono d ON d.telefone = l.telefone
         WHERE l.base_id = $1
-     GROUP BY COALESCE(NULLIF(l.consumido_por,''), '—')
+     GROUP BY COALESCE(NULLIF(d.atendente,''), NULLIF(LOWER(l.consumido_por),''))
+       HAVING COALESCE(NULLIF(d.atendente,''), NULLIF(LOWER(l.consumido_por),'')) IS NOT NULL
+          AND COALESCE(NULLIF(d.atendente,''), NULLIF(LOWER(l.consumido_por),'')) != 'admin'
      ORDER BY matriculas DESC
         LIMIT 20`,
       [base_id]
@@ -596,14 +621,27 @@ export default async function basesRoutes(fastify) {
     const filtroDono = ehAdmin ? '' : `AND LOWER(COALESCE(b.criado_por,''))=$1`;
     const params = ehAdmin ? [] : [usuario];
 
+    // Regra: dono atual da conversa (quem fechou), não quem disparou.
+    // Fallback: consumido_por. Ignora 'admin' e vazio.
     const geral = await query(
-      `SELECT COALESCE(NULLIF(l.consumido_por,''), '—') AS consultor,
+      `WITH dono AS (
+         SELECT DISTINCT ON (telefone) telefone, LOWER(atendente) AS atendente
+           FROM chat_conversa_dono
+          ORDER BY telefone, atribuido_em DESC NULLS LAST
+       )
+       SELECT COALESCE(
+                NULLIF(d.atendente, ''),
+                NULLIF(LOWER(l.consumido_por), '')
+              ) AS consultor,
               COUNT(DISTINCT l.telefone)::INT AS matriculas
          FROM chat_bases_leads l
          JOIN chat_alunos_matriculados am ON am.telefone = l.telefone
          JOIN chat_bases b ON b.id = l.base_id
+    LEFT JOIN dono d ON d.telefone = l.telefone
         WHERE 1=1 ${filtroDono}
-     GROUP BY COALESCE(NULLIF(l.consumido_por,''), '—')
+     GROUP BY COALESCE(NULLIF(d.atendente,''), NULLIF(LOWER(l.consumido_por),''))
+       HAVING COALESCE(NULLIF(d.atendente,''), NULLIF(LOWER(l.consumido_por),'')) IS NOT NULL
+          AND COALESCE(NULLIF(d.atendente,''), NULLIF(LOWER(l.consumido_por),'')) != 'admin'
      ORDER BY matriculas DESC
         LIMIT 30`,
       params

@@ -1636,7 +1636,8 @@ async function carregarPerformance(){
           <th>Telefone</th>
           <th>Curso</th>
           <th>Polo</th>
-          <th>Consultor (disparo)</th>
+          <th>Consultor (fechou)</th>
+          <th>Disparou</th>
           <th>Matrícula em</th>
         </tr>
       </thead>
@@ -1647,7 +1648,8 @@ async function carregarPerformance(){
             <td style="font-family:monospace;font-size:.78rem">${escHtml(a.telefone||'')}</td>
             <td style="font-size:.78rem">${escHtml(a.curso||'—')}</td>
             <td style="font-size:.78rem;color:var(--muted)">${escHtml(a.polo||'—')}</td>
-            <td style="font-size:.78rem">${a.consultor ? `<span style="background:#eef2ff;color:#3730a3;padding:2px 8px;border-radius:10px;font-weight:600">${escHtml(a.consultor)}</span>` : '<span style="color:var(--muted)">—</span>'}</td>
+            <td style="font-size:.78rem">${a.consultor ? `<span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:10px;font-weight:600">${escHtml(a.consultor)}</span>` : '<span style="color:var(--muted)">—</span>'}</td>
+            <td style="font-size:.74rem;color:var(--muted)">${escHtml(a.disparou||'—')}</td>
             <td style="font-size:.74rem;color:var(--muted)">${a.atualizado_em ? new Date(a.atualizado_em).toLocaleString('pt-BR') : '—'}</td>
           </tr>
         `).join('')}
