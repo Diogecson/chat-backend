@@ -551,7 +551,67 @@ export default async function basesRoutes(fastify) {
         LIMIT 2000`,
       [base_id]
     );
-    return { ok: true, alunos: r.rows, total: r.rowCount };
+    // Ranking de consultores dessa base
+    const rk = await query(
+      `SELECT COALESCE(NULLIF(l.consumido_por,''), '—') AS consultor,
+              COUNT(DISTINCT l.telefone)::INT AS matriculas
+         FROM chat_bases_leads l
+         JOIN chat_alunos_matriculados am ON am.telefone = l.telefone
+        WHERE l.base_id = $1
+     GROUP BY COALESCE(NULLIF(l.consumido_por,''), '—')
+     ORDER BY matriculas DESC
+        LIMIT 20`,
+      [base_id]
+    );
+    return { ok: true, alunos: r.rows, total: r.rowCount, ranking: rk.rows };
+  });
+
+  // GET /webhook/chat-bases-ranking-geral → visão geral de todas bases
+  //   devolve: total geral, ranking consultores, lista de bases c/ matriculas
+  fastify.get('/webhook/chat-bases-ranking-geral', async (req, reply) => {
+    if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
+    await ensureSchema();
+    const usuario = String(req.query?.usuario || '').trim().toLowerCase();
+    const ehAdmin = String(req.query?.admin || '') === '1';
+    const filtroDono = ehAdmin ? '' : `AND b.dono=$1`;
+    const params = ehAdmin ? [] : [usuario];
+
+    const geral = await query(
+      `SELECT COALESCE(NULLIF(l.consumido_por,''), '—') AS consultor,
+              COUNT(DISTINCT l.telefone)::INT AS matriculas
+         FROM chat_bases_leads l
+         JOIN chat_alunos_matriculados am ON am.telefone = l.telefone
+         JOIN chat_bases b ON b.id = l.base_id
+        WHERE 1=1 ${filtroDono}
+     GROUP BY COALESCE(NULLIF(l.consumido_por,''), '—')
+     ORDER BY matriculas DESC
+        LIMIT 30`,
+      params
+    );
+
+    const bases = await query(
+      `SELECT b.id, b.nome, b.dono,
+              (SELECT COUNT(*)::INT FROM chat_bases_leads WHERE base_id=b.id) AS total,
+              COALESCE((
+                SELECT COUNT(DISTINCT l2.telefone)
+                  FROM chat_bases_leads l2
+                  JOIN chat_alunos_matriculados am ON am.telefone = l2.telefone
+                 WHERE l2.base_id = b.id
+              ), 0)::INT AS matriculas
+         FROM chat_bases b
+        WHERE 1=1 ${filtroDono}
+     ORDER BY matriculas DESC, b.id DESC
+        LIMIT 500`,
+      params
+    );
+
+    const totalMatriculas = (geral.rows || []).reduce((s, r) => s + (r.matriculas || 0), 0);
+    return {
+      ok: true,
+      total_matriculas: totalMatriculas,
+      ranking: geral.rows,
+      bases: bases.rows
+    };
   });
 
   // POST /webhook/chat-base-resetar-consumidos
