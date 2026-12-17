@@ -617,8 +617,10 @@ const CONTAS_PERMITIDAS = localStorage.getItem('chat_contas_permitidas')||'__all
 const BASE = '/webhook';
 document.getElementById('userLabel').textContent = USUARIO || '—';
 
-// Esconde controles de edição/gestão pra quem não é admin
-if (PAPEL !== 'ADMIN') {
+// Esconde controles de edição/gestão pra quem não é admin.
+// Admin = papel ADMIN/SUPER OU username 'admin'.
+const EH_ADMIN = (PAPEL === 'ADMIN' || PAPEL === 'SUPER' || USUARIO === 'admin');
+if (!EH_ADMIN) {
   const style = document.createElement('style');
   style.textContent = '.admin-only{display:none !important}';
   document.head.appendChild(style);
@@ -1666,7 +1668,7 @@ async function abrirPerfGeral(){
   const body = document.getElementById('perfGeralBody');
   body.innerHTML = '<div class="empty"><i class="bi bi-hourglass-split"></i>Carregando...</div>';
   el.classList.add('show');
-  const admin = (PAPEL === 'ADMIN') ? '1' : '0';
+  const admin = EH_ADMIN ? '1' : '0';
   const r = await fetch(`${BASE}/chat-bases-ranking-geral?usuario=${encodeURIComponent(USUARIO)}&admin=${admin}`).then(x => x.json());
   if (!r.ok){ body.innerHTML = '<div class="empty"><i class="bi bi-exclamation-triangle"></i>'+escHtml(r.erro||'falha')+'</div>'; return; }
   const ranking = r.ranking || [];
