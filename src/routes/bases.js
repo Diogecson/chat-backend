@@ -527,6 +527,33 @@ export default async function basesRoutes(fastify) {
     return { ok: true, disparos: r.rows };
   });
 
+  // GET /webhook/chat-base-performance?base_id=X → leads dessa base que viraram matricula
+  //   cruza chat_bases_leads × chat_alunos_matriculados por telefone
+  //   devolve nome, telefone, curso, polo, consultor (quem disparou), quando
+  fastify.get('/webhook/chat-base-performance', async (req, reply) => {
+    if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
+    await ensureSchema();
+    const base_id = Number(req.query?.base_id);
+    if (!base_id) return reply.code(400).send({ ok: false, erro: 'base_id obrigatorio' });
+    const r = await query(
+      `SELECT l.telefone,
+              COALESCE(NULLIF(am.nome,''), NULLIF(l.nome,''), '') AS nome,
+              am.curso,
+              am.polo,
+              am.atualizado_em,
+              l.consumido_por AS consultor,
+              l.campanha_codigo,
+              l.consumido_em
+         FROM chat_bases_leads l
+         JOIN chat_alunos_matriculados am ON am.telefone = l.telefone
+        WHERE l.base_id = $1
+     ORDER BY am.atualizado_em DESC NULLS LAST, l.consumido_em DESC NULLS LAST
+        LIMIT 2000`,
+      [base_id]
+    );
+    return { ok: true, alunos: r.rows, total: r.rowCount };
+  });
+
   // POST /webhook/chat-base-resetar-consumidos
   //   body: { base_id, usuario? } → libera TODOS os consumidos (admin)
   //   ou {base_id, campanha_codigo} → libera só os de uma campanha
