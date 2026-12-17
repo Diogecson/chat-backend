@@ -100,7 +100,10 @@ export default async function basesRoutes(fastify) {
              COALESCE(b.auto_sync_total, 0)     AS auto_sync_total,
              COALESCE(b.limite_por_disparo, 0)  AS limite_por_disparo,
              COALESCE(COUNT(l.id)::INT, 0)                                                AS total,
-             COALESCE(COUNT(l.id) FILTER (WHERE l.consumido_em IS NULL)::INT, 0)          AS disponiveis,
+             COALESCE(COUNT(l.id) FILTER (
+               WHERE l.consumido_em IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM chat_alunos_matriculados am WHERE am.telefone = l.telefone)
+             )::INT, 0)                                                                   AS disponiveis,
              COALESCE(COUNT(l.id) FILTER (WHERE l.consumido_em IS NOT NULL)::INT, 0)      AS consumidos,
              COALESCE((
                SELECT COUNT(DISTINCT l2.telefone)
@@ -393,9 +396,14 @@ export default async function basesRoutes(fastify) {
     //    Devolve os leads reservados.
     const reserva = await query(
       `WITH alvo AS (
-         SELECT id FROM chat_bases_leads
-          WHERE base_id = $1 AND consumido_em IS NULL
-          ORDER BY id ASC
+         SELECT l.id FROM chat_bases_leads l
+          WHERE l.base_id = $1
+            AND l.consumido_em IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM chat_alunos_matriculados am
+               WHERE am.telefone = l.telefone
+            )
+          ORDER BY l.id ASC
           LIMIT $2
           FOR UPDATE SKIP LOCKED
        )
