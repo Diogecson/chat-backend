@@ -20,6 +20,16 @@ import { handleDisparoCriar } from './disparos.js';
 
 const LIMITE_POR_DISPARO = 1000;
 
+// Admin-only guard — usado em rotas destrutivas (save/delete/reset/sync)
+function exigeAdmin(req, reply) {
+  const u = String(req.body?.usuario || req.query?.usuario || '').trim().toLowerCase();
+  if (u !== 'admin') {
+    reply.code(403).send({ ok: false, erro: 'somente admin pode essa acao' });
+    return false;
+  }
+  return true;
+}
+
 let _ensured = false;
 async function ensureSchema() {
   if (_ensured) return;
@@ -129,6 +139,7 @@ export default async function basesRoutes(fastify) {
   // POST /webhook/chat-base-save → cria/renomeia/atualiza base
   fastify.post('/webhook/chat-base-save', async (req, reply) => {
     if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
+    if (!exigeAdmin(req, reply)) return;
     await ensureSchema();
     const b = req.body || {};
     const id = b.id ? Number(b.id) : null;
@@ -183,6 +194,7 @@ export default async function basesRoutes(fastify) {
 
   // POST /webhook/chat-base-delete → exclui base (cascade nos leads)
   fastify.post('/webhook/chat-base-delete', async (req, reply) => {
+    if (!exigeAdmin(req, reply)) return;
     if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
     await ensureSchema();
     const id = Number((req.body || {}).id);
@@ -626,6 +638,7 @@ export default async function basesRoutes(fastify) {
   //   body: { base_id, usuario? } → libera TODOS os consumidos (admin)
   //   ou {base_id, campanha_codigo} → libera só os de uma campanha
   fastify.post('/webhook/chat-base-resetar-consumidos', async (req, reply) => {
+    if (!exigeAdmin(req, reply)) return;
     if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
     await ensureSchema();
     const b = req.body || {};
@@ -670,6 +683,7 @@ export default async function basesRoutes(fastify) {
 
   // POST /webhook/chat-base-sync-now → força sync da base automática
   fastify.post('/webhook/chat-base-sync-now', async (req, reply) => {
+    if (!exigeAdmin(req, reply)) return;
     if (!hasDb()) return reply.code(503).send({ ok: false, erro: 'sem DB' });
     await ensureSchema();
     const base_id = Number((req.body || {}).id);

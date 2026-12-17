@@ -160,7 +160,7 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
   <div class="card">
     <div class="card-head">
       <h3 class="card-title"><i class="bi bi-collection-fill"></i> Minhas bases</h3>
-      <button class="btn btn-primary btn-sm" onclick="abrirModalBase()"><i class="bi bi-plus-lg"></i> Nova</button>
+      <button class="btn btn-primary btn-sm admin-only" onclick="abrirModalBase()"><i class="bi bi-plus-lg"></i> Nova</button>
     </div>
     <div class="card-body" style="padding:8px">
       <div class="base-list" id="baseList"><div class="empty"><i class="bi bi-hourglass-split"></i>Carregando...</div></div>
@@ -183,10 +183,10 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
           </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-ghost btn-sm" id="btnBaseSyncAgora" onclick="sincronizarAgora(BASE_SEL && BASE_SEL.id)" style="display:none;background:#fff7ed;border-color:#fdba74;color:#9a3412" title="Puxa agora os chats finalizados que casam com os motivos"><i class="bi bi-arrow-repeat"></i> Sincronizar agora</button>
-          <button class="btn btn-ghost btn-sm" onclick="abrirModalBase(BASE_SEL)"><i class="bi bi-pencil"></i> Editar</button>
-          <button class="btn btn-ghost btn-sm" onclick="resetarConsumidos()" title="Libera leads marcados como disparados pra disparar de novo"><i class="bi bi-arrow-counterclockwise"></i> Resetar</button>
-          <button class="btn btn-danger btn-sm" onclick="excluirBase()"><i class="bi bi-trash"></i> Excluir</button>
+          <button class="btn btn-ghost btn-sm admin-only" id="btnBaseSyncAgora" onclick="sincronizarAgora(BASE_SEL && BASE_SEL.id)" style="display:none;background:#fff7ed;border-color:#fdba74;color:#9a3412" title="Puxa agora os chats finalizados que casam com os motivos"><i class="bi bi-arrow-repeat"></i> Sincronizar agora</button>
+          <button class="btn btn-ghost btn-sm admin-only" onclick="abrirModalBase(BASE_SEL)"><i class="bi bi-pencil"></i> Editar</button>
+          <button class="btn btn-ghost btn-sm admin-only" onclick="resetarConsumidos()" title="Libera leads marcados como disparados pra disparar de novo"><i class="bi bi-arrow-counterclockwise"></i> Resetar</button>
+          <button class="btn btn-danger btn-sm admin-only" onclick="excluirBase()"><i class="bi bi-trash"></i> Excluir</button>
         </div>
       </div>
     </div>
@@ -616,6 +616,13 @@ const PAPEL = (localStorage.getItem('chat_papel')||'').toUpperCase();
 const CONTAS_PERMITIDAS = localStorage.getItem('chat_contas_permitidas')||'__all__';
 const BASE = '/webhook';
 document.getElementById('userLabel').textContent = USUARIO || '—';
+
+// Esconde controles de edição/gestão pra quem não é admin
+if (PAPEL !== 'ADMIN') {
+  const style = document.createElement('style');
+  style.textContent = '.admin-only{display:none !important}';
+  document.head.appendChild(style);
+}
 
 // Aviso do modo muda se for admin (distribui pra fila) ou consultor (fechado em si)
 (function ajustarAvisoModo(){
