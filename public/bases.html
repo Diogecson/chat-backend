@@ -55,6 +55,11 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
 
 .card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow-sm);border:1px solid var(--line);overflow:hidden}
 .card-head{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;background:#fbfcfe;flex-wrap:wrap;gap:10px}
+.pill-filter{flex:1;padding:6px 8px;border:1px solid var(--line);background:#fff;border-radius:8px 8px 0 0;font-size:.76rem;font-weight:700;color:var(--muted);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;border-bottom:none;position:relative;bottom:-1px}
+.pill-filter:hover{background:#f6f8fc;color:var(--ink)}
+.pill-filter.active{background:var(--meta);color:#fff;border-color:var(--meta)}
+.pill-filter .pf-count{background:rgba(0,0,0,.08);color:inherit;padding:1px 6px;border-radius:999px;font-size:.68rem;font-weight:800;min-width:18px;text-align:center}
+.pill-filter.active .pf-count{background:rgba(255,255,255,.3)}
 .card-title{font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;color:var(--blue);font-size:.95rem;margin:0;display:flex;align-items:center;gap:8px}
 .card-body{padding:16px}
 
@@ -161,6 +166,11 @@ body{margin:0;background:var(--bg);font-family:'Inter',system-ui,sans-serif;colo
     <div class="card-head">
       <h3 class="card-title"><i class="bi bi-collection-fill"></i> Minhas bases</h3>
       <button class="btn btn-primary btn-sm admin-only" onclick="abrirModalBase()"><i class="bi bi-plus-lg"></i> Nova</button>
+    </div>
+    <div style="display:flex;gap:4px;padding:8px 10px 0;border-bottom:1px solid var(--line)">
+      <button id="fbTodas" class="pill-filter active" onclick="filtrarBases('todas')">Todas <span class="pf-count" id="fbCount_todas">0</span></button>
+      <button id="fbDisp" class="pill-filter" onclick="filtrarBases('disp')">Disponível <span class="pf-count" id="fbCount_disp">0</span></button>
+      <button id="fbFeita" class="pill-filter" onclick="filtrarBases('feita')">Feita <span class="pf-count" id="fbCount_feita">0</span></button>
     </div>
     <div class="card-body" style="padding:8px">
       <div class="base-list" id="baseList"><div class="empty"><i class="bi bi-hourglass-split"></i>Carregando...</div></div>
@@ -741,13 +751,50 @@ async function carregarBases(){
   }
 }
 
+let FILTRO_BASE = 'todas'; // 'todas' | 'disp' | 'feita'
+
+function filtrarBases(f){
+  FILTRO_BASE = f;
+  ['todas','disp','feita'].forEach(k => {
+    document.getElementById('fb'+(k==='todas'?'Todas':k==='disp'?'Disp':'Feita')).classList.toggle('active', k===f);
+  });
+  renderListaBases();
+}
+
 function renderListaBases(){
   const cont = document.getElementById('baseList');
+  // Contadores dos filtros
+  const nTodas = BASES.length;
+  const nDisp = BASES.filter(b => (b.disponiveis||0) > 0).length;
+  const nFeita = BASES.filter(b => (b.disponiveis||0) === 0).length;
+  const elT = document.getElementById('fbCount_todas');
+  const elD = document.getElementById('fbCount_disp');
+  const elF = document.getElementById('fbCount_feita');
+  if (elT) elT.textContent = nTodas;
+  if (elD) elD.textContent = nDisp;
+  if (elF) elF.textContent = nFeita;
+
   if (!BASES.length){
     cont.innerHTML = '<div class="empty"><i class="bi bi-collection"></i>Nenhuma base ainda. Clique em <b>Nova</b>.</div>';
     return;
   }
-  cont.innerHTML = BASES.map(b => {
+  // Aplica filtro
+  const lista = BASES.filter(b => {
+    const d = Number(b.disponiveis||0);
+    if (FILTRO_BASE === 'disp')  return d > 0;
+    if (FILTRO_BASE === 'feita') return d === 0;
+    return true;
+  });
+  if (!lista.length){
+    const msg = FILTRO_BASE === 'disp'
+      ? 'Nenhuma base com leads disponíveis.'
+      : FILTRO_BASE === 'feita'
+        ? 'Nenhuma base feita ainda — todas têm leads sobrando.'
+        : 'Nenhuma base.';
+    cont.innerHTML = `<div class="empty"><i class="bi bi-funnel"></i>${msg}</div>`;
+    return;
+  }
+  cont.innerHTML = lista.map(b => {
     const isAuto = !!b.auto_sync;
     const icon = isAuto
       ? '<i class="bi bi-lightning-charge-fill" style="color:#ea580c"></i>'
